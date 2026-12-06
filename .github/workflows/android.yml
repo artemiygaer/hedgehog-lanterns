@@ -46,7 +46,8 @@ jobs:
           script: |
             mkdir -p build/screenshots
             if [ '${{ matrix.form }}' = tablet ]; then adb shell wm size 1200x1920; adb shell wm density 240; fi
-            adb shell cmd connectivity airplane-mode enable || adb shell svc wifi disable
+            adb shell cmd connectivity airplane-mode enable || true
+            adb shell svc wifi disable
             adb shell svc data disable
             test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1 || test "$(adb shell settings get global wifi_on | tr -d '\r')" = 0
             ./gradlew :app:connectedDebugAndroidTest

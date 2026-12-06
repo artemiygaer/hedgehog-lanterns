@@ -43,5 +43,6 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.datastore.preferences)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.uiautomator)
 }

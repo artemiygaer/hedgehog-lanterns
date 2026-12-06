@@ -40,7 +40,29 @@ LETTERS = {
 }
 
 
-def save(name: str, rate: int, samples: array) -> None:
+def hold_sound(samples: array, rate: int, duration: float) -> array:
+    target = round(rate * duration)
+    if len(samples) >= target:
+        return samples
+
+    # Продлеваем устойчивый участок, плавно смешивая соседние копии.
+    # Короткие взрывные [к] и [т] сюда не передаются.
+    margin = len(samples) // 5
+    middle = samples[margin:len(samples) - margin]
+    if len(middle) < 4:
+        return samples
+    overlap = max(1, min(rate // 240, len(middle) // 4))
+    result = samples[:len(samples) - margin]
+    while len(result) + margin < target:
+        for i in range(overlap):
+            ratio = (i + 1) / (overlap + 1)
+            result[-overlap + i] = round(result[-overlap + i] * (1 - ratio) + middle[i] * ratio)
+        result.extend(middle[overlap:])
+    result.extend(samples[len(samples) - margin:])
+    return result
+
+
+def save(name: str, rate: int, samples: array, hold: float = 0.0) -> None:
     peak = max(abs(value) for value in samples)
     if peak < 60:
         raise ValueError(f"{name}: фонограмма слишком тихая")
@@ -48,6 +70,8 @@ def save(name: str, rate: int, samples: array) -> None:
     first = next(i for i, value in enumerate(samples) if abs(value) >= threshold)
     last = next(i for i in range(len(samples) - 1, -1, -1) if abs(samples[i]) >= threshold)
     active = samples[max(0, first - rate // 100): min(len(samples), last + rate // 100)]
+    if hold:
+        active = hold_sound(active, rate, hold)
     target_peak = 19000 if name.startswith("sound_") else 21000
     scaled = array("h", (round(value * target_peak / peak) for value in active))
     result = array("h", [0]) * (rate // 14) + scaled + array("h", [0]) * (rate // 8)
@@ -94,7 +118,8 @@ def synthesize_phonemes() -> None:
             if result != 0:
                 raise RuntimeError(f"Ошибка синтеза eSpeak NG для {key}: {result}")
             library.espeak_Synchronize()
-            save(f"sound_{key}", rate, samples)
+            duration = 0.0 if key in {"k", "t", "r"} else 0.22
+            save(f"sound_{key}", rate, samples, hold=duration)
     finally:
         library.espeak_Terminate()
 

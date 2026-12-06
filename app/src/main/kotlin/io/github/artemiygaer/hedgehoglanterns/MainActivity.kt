@@ -1,8 +1,10 @@
 package io.github.artemiygaer.hedgehoglanterns
 
 import android.os.Bundle
+import android.graphics.Color
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,7 +40,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         speech = SpeechPlayer(this)
         val progress = LocalProgress(applicationContext, LetterCourse.lessons.map { it.card })
         setContent { LanternTheme { Game(prog = progress, speech = speech) } }

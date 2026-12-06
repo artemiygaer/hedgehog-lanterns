@@ -1,6 +1,7 @@
 package io.github.artemiygaer.hedgehoglanterns
 
 import android.media.MediaMetadataRetriever
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -10,7 +11,7 @@ import androidx.test.uiautomator.Until
 import io.github.artemiygaer.hedgehog.letters.Letter
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
 import io.github.artemiygaer.hedgehog.letters.LetterExercise
-import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,6 +99,11 @@ class CourseInstrumentedTest {
         checkNotNull(device.wait(Until.findObject(selector), 9_000)) { "Элемент не найден: $selector" }
 
     private fun capture(name: String) {
-        assertTrue(device.takeScreenshot(File(context.cacheDir, "$name.png")))
+        val path = "/data/local/tmp/lanterns-$name.png"
+        val command = "screencap -p $path && test -s $path && echo OK"
+        val result = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText().trim() }
+        assertEquals("Снимок $name сохранён", "OK", result)
     }
 }

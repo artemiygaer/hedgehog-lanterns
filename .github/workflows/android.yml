@@ -50,7 +50,7 @@ jobs:
             if [ '${{ matrix.form }}' = tablet ]; then adb shell wm size 1200x1920; adb shell wm density 240; fi
             if [ '${{ matrix.api }}' = 26 ]; then adb root && adb wait-for-device && adb shell 'iptables -I OUTPUT ! -o lo -j REJECT' && adb shell 'ip6tables -I OUTPUT ! -o lo -j REJECT' && adb shell 'iptables -C OUTPUT ! -o lo -j REJECT'; else adb shell cmd connectivity airplane-mode enable && test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1; fi
             ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:connectedDebugAndroidTest
-            for screen in map letter sound reaction reward; do adb exec-out run-as io.github.artemiygaer.hedgehoglanterns cat "cache/$screen.png" > "build/screenshots/$screen.png"; done
+            for screen in map letter sound reaction reward; do adb pull "/data/local/tmp/lanterns-$screen.png" "build/screenshots/$screen.png" || exit 1; done
       - name: Сохранить отчёты и снимки
         if: always()
         uses: actions/upload-artifact@v4

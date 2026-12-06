@@ -1,6 +1,7 @@
 package io.github.artemiygaer.hedgehoglanterns
 
 import android.media.MediaMetadataRetriever
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -42,8 +43,7 @@ class CourseInstrumentedTest {
 
     @Test
     fun completesEveryLessonAndShowsPersistedResults() {
-        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
-        context.startActivity(intent)
+        launchGame()
         waitFor(By.text("Лесная тропа"))
         capture("map")
         for ((lessonIndex, lesson) in LetterCourse.lessons.withIndex()) {
@@ -86,7 +86,7 @@ class CourseInstrumentedTest {
         }
         waitFor(By.text("6 из 6 фонариков"))
         device.pressBack()
-        context.startActivity(intent)
+        launchGame()
         waitFor(By.text("6 из 6 фонариков"))
         click(By.desc("Для родителей"))
         waitFor(By.text("29"))
@@ -97,7 +97,12 @@ class CourseInstrumentedTest {
     private fun waitFor(selector: BySelector) =
         checkNotNull(device.wait(Until.findObject(selector), 9_000)) { "Элемент не найден: $selector" }
 
+    private fun launchGame() {
+        device.executeShellCommand("am start -W -n ${context.packageName}/.MainActivity")
+    }
+
     private fun capture(name: String) {
+        SystemClock.sleep(120)
         assertTrue(device.takeScreenshot(File(context.cacheDir, "$name.png")))
     }
 }

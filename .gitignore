@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+.supergoal/
+*.iml
+*.jks
+*.keystore
+*.apk
+release/
+__pycache__/
+.venv/
+node_modules/

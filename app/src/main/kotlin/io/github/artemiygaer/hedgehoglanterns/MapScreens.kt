@@ -1,0 +1,239 @@
+package io.github.artemiygaer.hedgehoglanterns
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.artemiygaer.hedgehog.design.DrawIcon
+import io.github.artemiygaer.hedgehog.design.ForestColors
+import io.github.artemiygaer.hedgehog.design.Hedgehog
+import io.github.artemiygaer.hedgehog.design.LanternArt
+import io.github.artemiygaer.hedgehog.design.LanternButton
+import io.github.artemiygaer.hedgehog.design.LanternIcon
+import io.github.artemiygaer.hedgehog.design.RoundControl
+import io.github.artemiygaer.hedgehog.learning.LessonCard
+
+@Composable
+internal fun CourseMap(
+    lessons: List<LessonCard>,
+    progress: CourseProgress,
+    onOpen: (LessonCard) -> Unit,
+    onSettings: () -> Unit,
+    onListen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val firstOpen = lessons.indexOfFirst { !progress[it.id].isComplete(it.taskCount) }
+    val next = lessons.getOrNull(firstOpen) ?: lessons.first()
+    val unlockedCount = lessons.count { progress[it.id].isComplete(it.taskCount) }
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(start = 19.dp, end = 19.dp, bottom = 22.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LanternArt(lit = true, animate = false, Modifier.size(58.dp))
+            Text(
+                "$unlockedCount из ${lessons.size} фонариков",
+                color = ForestColors.Cream,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).padding(start = 5.dp),
+            )
+            RoundControl(LanternIcon.Sound, "Послушать ёжика", onListen, Modifier.padding(end = 8.dp))
+            RoundControl(LanternIcon.Settings, "Для родителей", onSettings)
+        }
+        Spacer(Modifier.height(9.dp))
+        Hero()
+        Spacer(Modifier.height(14.dp))
+        LanternButton(
+            when {
+                firstOpen < 0 -> "Играть ещё"
+                unlockedCount > 0 || progress[next.id].completedTasks > 0 -> "Продолжить"
+                else -> "Играть"
+            },
+            { onOpen(next) },
+            trailing = LanternIcon.Play,
+        )
+        Spacer(Modifier.height(22.dp))
+        Text("Лесная тропа", style = MaterialTheme.typography.titleMedium, color = ForestColors.Cream)
+        Spacer(Modifier.height(10.dp))
+        for ((index, lesson) in lessons.withIndex()) {
+            val complete = progress[lesson.id].isComplete(lesson.taskCount)
+            val open = firstOpen < 0 || index <= firstOpen
+            LessonTile(lesson, complete, open, current = index == firstOpen, onClick = { onOpen(lesson) })
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun Hero() {
+    val shape = RoundedCornerShape(29.dp)
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 195.dp)
+            .background(Brush.linearGradient(listOf(ForestColors.Pine, ColorTeal)), shape)
+            .border(1.dp, ForestColors.Leaf.copy(alpha = 0.3f), shape),
+    ) {
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 7.dp)
+                .fillMaxWidth(0.52f).height(150.dp),
+        ) {
+            Hedgehog(Modifier.matchParentSize())
+        }
+        Column(Modifier.fillMaxWidth(0.66f).padding(start = 18.dp, top = 23.dp, bottom = 20.dp)) {
+            Text(
+                "Фонарики\nдля ёжика",
+                style = MaterialTheme.typography.headlineLarge,
+                color = ForestColors.Cream,
+            )
+            Spacer(Modifier.height(11.dp))
+            Text("Буквы и звуки", style = MaterialTheme.typography.bodyMedium, color = ForestColors.Mint)
+        }
+    }
+}
+
+private val ColorTeal = androidx.compose.ui.graphics.Color(0xFF3B6A53)
+
+@Composable
+private fun LessonTile(
+    lesson: LessonCard,
+    complete: Boolean,
+    open: Boolean,
+    current: Boolean,
+    onClick: () -> Unit,
+) {
+    val status = when {
+        complete -> "Фонарик зажжён"
+        open -> "Можно играть"
+        else -> "Откроется после предыдущего занятия"
+    }
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        onClick = onClick,
+        enabled = open,
+        color = if (current) ForestColors.Moss else ForestColors.Pine,
+        shape = shape,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 67.dp)
+            .border(1.dp, ForestColors.Leaf.copy(alpha = if (current) 0.55f else 0.22f), shape)
+            .semantics { contentDescription = "${lesson.title}. $status" },
+    ) {
+        Row(Modifier.padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LanternArt(complete || current, animate = false, Modifier.size(60.dp))
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(lesson.title, fontWeight = FontWeight.Bold, color = ForestColors.Cream)
+                Text(lesson.letters, fontSize = 13.sp, color = ForestColors.Mint.copy(alpha = if (open) 1f else 0.72f))
+            }
+            val icon = when {
+                complete -> LanternIcon.Check
+                open -> LanternIcon.Play
+                else -> LanternIcon.Lock
+            }
+            DrawIcon(icon, if (open) ForestColors.Amber else ForestColors.Leaf)
+        }
+    }
+}
+
+@Composable
+internal fun RewardScreen(lesson: LessonCard, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth()) { RoundControl(LanternIcon.Back, "На карту", onBack) }
+        Spacer(Modifier.height(22.dp))
+        LanternArt(true, animate = true, Modifier.size(208.dp))
+        Text("Фонарик зажжён!", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(7.dp))
+        Text(lesson.title, color = ForestColors.Mint, textAlign = TextAlign.Center)
+        Hedgehog(Modifier.fillMaxWidth(0.53f).height(138.dp))
+        LanternButton("К лесной тропе", onBack, trailing = LanternIcon.Play)
+    }
+}
+
+@Composable
+internal fun ParentScreen(
+    lessons: List<LessonCard>,
+    progress: CourseProgress,
+    onBack: () -> Unit,
+    onEffects: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val stats = lessons.map { progress[it.id] }
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        RoundControl(LanternIcon.Back, "На карту", onBack)
+        Text("Для родителей", style = MaterialTheme.typography.headlineMedium)
+        Text("Прослушайте звук вместе с ребёнком. Кнопка повтора доступна в каждом задании.")
+        SettingsPanel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Звуковые эффекты", fontWeight = FontWeight.Bold)
+                    Text("Голос ёжика звучит при любом положении", color = ForestColors.Mint)
+                }
+                Switch(
+                    checked = progress.effects,
+                    onCheckedChange = onEffects,
+                    modifier = Modifier.semantics { contentDescription = "Звуковые эффекты" },
+                )
+            }
+        }
+        Text("Практика", style = MaterialTheme.typography.titleMedium)
+        SettingsPanel {
+            Stat("С первой попытки", stats.sumOf { it.independent })
+            Stat("После повторной попытки", stats.sumOf { it.retried })
+            Stat("С подсказкой", stats.sumOf { it.guided })
+        }
+        Text(
+            "Результаты сохраняются на этом устройстве.",
+            color = ForestColors.Mint,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun SettingsPanel(content: @Composable () -> Unit) {
+    Surface(
+        color = ForestColors.Pine,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) { content() }
+    }
+}
+
+@Composable
+private fun Stat(label: String, count: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.size(40.dp).background(ForestColors.Moss, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Text(count.toString(), color = ForestColors.Cream, fontWeight = FontWeight.Bold) }
+    }
+}

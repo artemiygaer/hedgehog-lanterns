@@ -1,0 +1,103 @@
+package io.github.artemiygaer.hedgehoglanterns
+
+import android.media.MediaMetadataRetriever
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import io.github.artemiygaer.hedgehog.letters.Letter
+import io.github.artemiygaer.hedgehog.letters.LetterCourse
+import io.github.artemiygaer.hedgehog.letters.LetterExercise
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CourseInstrumentedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+
+    @Test
+    fun allRecordedClipsAreReadableAsOfflineAudio() {
+        val speech = listOf("intro", "find_letter", "find_sound", "good", "hint", "lantern", "welcome")
+            .map { "letters/voice_$it.wav" }
+        val clips = Letter.entries.flatMap { listOf(it.soundClip, it.nameClip) } + speech + "letters/reward.wav"
+        for (clip in clips) {
+            context.assets.openFd(clip).use { asset ->
+                val metadata = MediaMetadataRetriever()
+                try {
+                    metadata.setDataSource(asset.fileDescriptor, asset.startOffset, asset.length)
+                    val milliseconds = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    assertTrue("Запись $clip имеет ненулевую длительность", (milliseconds?.toLongOrNull() ?: 0) >= 70)
+                } finally {
+                    metadata.release()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun completesEveryLessonAndShowsPersistedResults() {
+        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        context.startActivity(intent)
+        waitFor(By.text("Лесная тропа"))
+        capture("map")
+        for ((lessonIndex, lesson) in LetterCourse.lessons.withIndex()) {
+            click(By.text(if (lessonIndex == 0) "Играть" else "Продолжить"))
+            for ((index, _) in lesson.introduction.withIndex()) {
+                click(By.text(if (index + 1 == lesson.introduction.size) "Играть" else "Дальше"))
+            }
+            for ((taskIndex, task) in lesson.tasks.withIndex()) {
+                waitFor(By.text("Задание ${taskIndex + 1} из ${lesson.tasks.size}"))
+                when (task.exercise) {
+                    LetterExercise.FindLetter -> {
+                        if (lessonIndex == 0 && taskIndex == 0) {
+                            capture("letter")
+                            click(By.text(task.choices.first { it != task.target }.glyph))
+                            assertTrue(!device.hasObject(By.text("Получилось!")))
+                        }
+                        click(By.text(task.target.glyph))
+                    }
+                    LetterExercise.FindSound -> {
+                        if (lessonIndex == 0 && taskIndex == 1) capture("sound")
+                        val correct = task.choices.indexOf(task.target) + 1
+                        click(By.desc("Послушать звук $correct"))
+                        click(By.desc("Выбрать звук $correct"))
+                    }
+                }
+                if (lessonIndex == 0 && taskIndex == 0) {
+                    waitFor(By.text("Получилось!"))
+                    capture("reaction")
+                }
+                click(By.text(if (taskIndex + 1 == lesson.tasks.size) "Зажечь фонарик" else "Дальше"))
+                if (lessonIndex == 0 && taskIndex == 0) {
+                    device.pressBack()
+                    click(By.text("Продолжить"))
+                    waitFor(By.text("Задание 2 из 5"))
+                }
+            }
+            waitFor(By.text("Фонарик зажжён!"))
+            if (lessonIndex == 0) capture("reward")
+            click(By.text("К лесной тропе"))
+        }
+        waitFor(By.text("6 из 6 фонариков"))
+        device.pressBack()
+        context.startActivity(intent)
+        waitFor(By.text("6 из 6 фонариков"))
+        click(By.desc("Для родителей"))
+        waitFor(By.text("29"))
+    }
+
+    private fun click(selector: BySelector) = waitFor(selector).click()
+
+    private fun waitFor(selector: BySelector) =
+        checkNotNull(device.wait(Until.findObject(selector), 9_000)) { "Элемент не найден: $selector" }
+
+    private fun capture(name: String) {
+        assertTrue(device.takeScreenshot(File(context.cacheDir, "$name.png")))
+    }
+}

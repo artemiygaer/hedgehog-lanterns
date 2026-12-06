@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   android:
-    name: APK и прохождение в авиарежиме
+    name: APK и прохождение без сети
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -20,8 +20,10 @@ jobs:
         include:
           - api: 26
             form: phone
+            image: default
           - api: 35
             form: tablet
+            image: google_apis
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -35,22 +37,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Собрать APK, проверить unit-тесты и lint
-        run: ./gradlew :app:assembleDebug testDebugUnitTest :core:learning:test lintDebug
+        run: ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug testDebugUnitTest :core:learning:test lintDebug
       - name: Пройти курс на эмуляторе
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.image }}
           disable-animations: false
           script: |
             mkdir -p build/screenshots
             if [ '${{ matrix.form }}' = tablet ]; then adb shell wm size 1200x1920; adb shell wm density 240; fi
-            adb shell cmd connectivity airplane-mode enable || true
-            adb shell svc wifi disable
-            adb shell svc data disable
-            test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1 || test "$(adb shell settings get global wifi_on | tr -d '\r')" = 0
-            ./gradlew :app:connectedDebugAndroidTest
+            if [ '${{ matrix.api }}' = 26 ]; then adb root && adb wait-for-device && adb shell 'iptables -I OUTPUT ! -o lo -j REJECT' && adb shell 'ip6tables -I OUTPUT ! -o lo -j REJECT' && adb shell 'iptables -C OUTPUT ! -o lo -j REJECT'; else adb shell cmd connectivity airplane-mode enable && test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1; fi
+            ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:connectedDebugAndroidTest
             for screen in map letter sound reaction reward; do adb exec-out run-as io.github.artemiygaer.hedgehoglanterns cat "cache/$screen.png" > "build/screenshots/$screen.png"; done
       - name: Сохранить отчёты и снимки
         if: always()

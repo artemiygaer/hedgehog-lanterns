@@ -37,7 +37,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Собрать APK, проверить unit-тесты и lint
-        run: ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug testDebugUnitTest :core:learning:test lintDebug
+        run: ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest :core:learning:test lintDebug
       - name: Пройти курс на эмуляторе
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -49,8 +49,12 @@ jobs:
             mkdir -p build/screenshots
             if [ '${{ matrix.form }}' = tablet ]; then adb shell wm size 1200x1920; adb shell wm density 240; fi
             if [ '${{ matrix.api }}' = 26 ]; then adb root && adb wait-for-device && adb shell 'iptables -I OUTPUT ! -o lo -j REJECT' && adb shell 'ip6tables -I OUTPUT ! -o lo -j REJECT' && adb shell 'iptables -C OUTPUT ! -o lo -j REJECT'; else adb shell cmd connectivity airplane-mode enable && test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1; fi
-            ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:connectedDebugAndroidTest
-            for screen in map letter sound reaction reward; do adb pull "/data/local/tmp/lanterns-$screen.png" "build/screenshots/$screen.png" || exit 1; done
+            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w io.github.artemiygaer.hedgehoglanterns.test/androidx.test.runner.AndroidJUnitRunner > build/instrumentation.txt
+            cat build/instrumentation.txt
+            grep -q 'OK (2 tests)' build/instrumentation.txt
+            for screen in map letter sound reaction reward; do adb exec-out run-as io.github.artemiygaer.hedgehoglanterns cat "cache/$screen.png" > "build/screenshots/$screen.png" && file -b --mime-type "build/screenshots/$screen.png" | grep -qx image/png || exit 1; done
       - name: Сохранить отчёты и снимки
         if: always()
         uses: actions/upload-artifact@v4
@@ -62,3 +66,4 @@ jobs:
             feature/letters/build/reports/
             core/learning/build/reports/
             build/screenshots/
+            build/instrumentation.txt

@@ -54,12 +54,18 @@ fun ForestFindButton(
                 scaleX = 0.84f + 0.16f * arrival.value
                 scaleY = scaleX
             }
-            .semantics { contentDescription = if (collected) "Находка у ёжика" else find.action },
+            .semantics {
+                contentDescription = when {
+                    !collected -> find.action
+                    find == ForestFind.Lantern -> "Маленький фонарик горит"
+                    else -> "Находка у ёжика"
+                }
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
             when {
+                find == ForestFind.Lantern -> LanternArt(lit = collected, animate = collected, Modifier.size(58.dp))
                 collected -> DrawIcon(LanternIcon.Check, ForestColors.Cream)
-                find == ForestFind.Lantern -> LanternArt(lit = false, animate = false, Modifier.size(58.dp))
                 else -> FindIllustration(find, Modifier.size(52.dp))
             }
         }

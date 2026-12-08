@@ -44,6 +44,7 @@ class CourseInstrumentedTest {
 
     @Test
     fun completesEveryLessonAndShowsPersistedResults() {
+        val discoveries = listOf("Поймать светлячка", "Поднять листик", "Зажечь маленький фонарик")
         launchGame()
         waitFor(By.text("Лесная тропа"))
         click(By.desc("Позвать ёжика"))
@@ -73,12 +74,14 @@ class CourseInstrumentedTest {
                         click(By.desc("Выбрать звук $correct"))
                     }
                 }
-                if (lessonIndex == 0 && taskIndex == 0) {
+                if (lessonIndex == 0 && taskIndex in discoveries.indices) {
                     waitFor(By.text("Получилось!"))
-                    waitFor(By.desc("Поймать светлячка"))
-                    capture("reaction")
-                    click(By.desc("Поймать светлячка"))
-                    waitFor(By.desc("Находка у ёжика"))
+                    val find = By.desc(discoveries[taskIndex])
+                    waitFor(find)
+                    if (taskIndex == 0) capture("reaction")
+                    SystemClock.sleep(540)
+                    click(find)
+                    waitFor(By.desc(if (taskIndex == 2) "Маленький фонарик горит" else "Находка у ёжика"))
                 }
                 click(By.text(if (taskIndex + 1 == lesson.tasks.size) "Зажечь фонарик" else "Дальше"))
                 if (lessonIndex == 0 && taskIndex == 0) {

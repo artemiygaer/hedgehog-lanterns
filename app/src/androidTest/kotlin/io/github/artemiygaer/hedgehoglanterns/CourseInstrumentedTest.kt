@@ -10,7 +10,9 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.github.artemiygaer.hedgehog.letters.Letter
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
+import io.github.artemiygaer.hedgehog.letters.LetterEffect
 import io.github.artemiygaer.hedgehog.letters.LetterExercise
+import io.github.artemiygaer.hedgehog.letters.LetterVoice
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,9 +26,8 @@ class CourseInstrumentedTest {
 
     @Test
     fun allRecordedClipsAreReadableAsOfflineAudio() {
-        val speech = listOf("intro", "find_letter", "find_sound", "good", "hint", "lantern", "welcome")
-            .map { "letters/voice_$it.wav" }
-        val clips = Letter.entries.flatMap { listOf(it.soundClip, it.nameClip) } + speech + "letters/reward.wav"
+        val clips = Letter.entries.flatMap { listOf(it.soundClip, it.nameClip) } +
+            LetterVoice.entries.map { it.clip } + LetterEffect.entries.map { it.clip }
         for (clip in clips) {
             context.assets.openFd(clip).use { asset ->
                 val metadata = MediaMetadataRetriever()
@@ -45,6 +46,7 @@ class CourseInstrumentedTest {
     fun completesEveryLessonAndShowsPersistedResults() {
         launchGame()
         waitFor(By.text("Лесная тропа"))
+        click(By.desc("Позвать ёжика"))
         capture("map")
         for ((lessonIndex, lesson) in LetterCourse.lessons.withIndex()) {
             click(By.text(if (lessonIndex == 0) "Играть" else "Продолжить"))
@@ -56,9 +58,11 @@ class CourseInstrumentedTest {
                 when (task.exercise) {
                     LetterExercise.FindLetter -> {
                         if (lessonIndex == 0 && taskIndex == 0) {
+                            click(By.desc("Ёжик, помоги с заданием"))
                             capture("letter")
                             click(By.text(task.choices.first { it != task.target }.glyph))
                             assertTrue(!device.hasObject(By.text("Получилось!")))
+                            assertTrue(!device.hasObject(By.desc("Поймать светлячка")))
                         }
                         click(By.text(task.target.glyph))
                     }
@@ -71,7 +75,10 @@ class CourseInstrumentedTest {
                 }
                 if (lessonIndex == 0 && taskIndex == 0) {
                     waitFor(By.text("Получилось!"))
+                    waitFor(By.desc("Поймать светлячка"))
                     capture("reaction")
+                    click(By.desc("Поймать светлячка"))
+                    waitFor(By.desc("Находка у ёжика"))
                 }
                 click(By.text(if (taskIndex + 1 == lesson.tasks.size) "Зажечь фонарик" else "Дальше"))
                 if (lessonIndex == 0 && taskIndex == 0) {
@@ -81,7 +88,10 @@ class CourseInstrumentedTest {
                 }
             }
             waitFor(By.text("Фонарик зажжён!"))
-            if (lessonIndex == 0) capture("reward")
+            if (lessonIndex == 0) {
+                click(By.desc("Порадоваться с ёжиком"))
+                capture("reward")
+            }
             click(By.text("К лесной тропе"))
         }
         waitFor(By.text("6 из 6 фонариков"))

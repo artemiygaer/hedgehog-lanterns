@@ -2,6 +2,7 @@ package io.github.artemiygaer.hedgehoglanterns
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artemiygaer.hedgehog.design.DrawIcon
 import io.github.artemiygaer.hedgehog.design.ForestColors
-import io.github.artemiygaer.hedgehog.design.Hedgehog
+import io.github.artemiygaer.hedgehog.design.HedgehogGuide
+import io.github.artemiygaer.hedgehog.design.HedgehogReaction
 import io.github.artemiygaer.hedgehog.design.LanternArt
 import io.github.artemiygaer.hedgehog.design.LanternButton
 import io.github.artemiygaer.hedgehog.design.LanternIcon
@@ -46,6 +49,8 @@ internal fun CourseMap(
     onOpen: (LessonCard) -> Unit,
     onSettings: () -> Unit,
     onListen: () -> Unit,
+    onHedgehog: () -> Unit,
+    speaking: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val firstOpen = lessons.indexOfFirst { !progress[it.id].isComplete(it.taskCount) }
@@ -66,7 +71,7 @@ internal fun CourseMap(
             RoundControl(LanternIcon.Settings, "Для родителей", onSettings)
         }
         Spacer(Modifier.height(9.dp))
-        Hero()
+        Hero(speaking, onHedgehog)
         Spacer(Modifier.height(14.dp))
         LanternButton(
             when {
@@ -90,19 +95,13 @@ internal fun CourseMap(
 }
 
 @Composable
-private fun Hero() {
+private fun Hero(speaking: Boolean, onHedgehog: () -> Unit) {
     val shape = RoundedCornerShape(29.dp)
     Box(
         Modifier.fillMaxWidth().heightIn(min = 195.dp)
             .background(Brush.linearGradient(listOf(ForestColors.Pine, ColorTeal)), shape)
             .border(1.dp, ForestColors.Leaf.copy(alpha = 0.3f), shape),
     ) {
-        Box(
-            Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 7.dp)
-                .fillMaxWidth(0.52f).height(150.dp),
-        ) {
-            Hedgehog(Modifier.matchParentSize())
-        }
         Column(Modifier.fillMaxWidth(0.66f).padding(start = 18.dp, top = 23.dp, bottom = 20.dp)) {
             Text(
                 "Фонарики\nдля ёжика",
@@ -112,6 +111,11 @@ private fun Hero() {
             Spacer(Modifier.height(11.dp))
             Text("Буквы и звуки", style = MaterialTheme.typography.bodyMedium, color = ForestColors.Mint)
         }
+        HedgehogGuide(
+            speaking, onHedgehog,
+            Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 7.dp)
+                .fillMaxWidth(0.49f).height(144.dp),
+        )
     }
 }
 
@@ -157,18 +161,34 @@ private fun LessonTile(
 }
 
 @Composable
-internal fun RewardScreen(lesson: LessonCard, onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun RewardScreen(
+    lesson: LessonCard,
+    speaking: Boolean,
+    onCelebrate: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth()) { RoundControl(LanternIcon.Back, "На карту", onBack) }
         Spacer(Modifier.height(22.dp))
-        LanternArt(true, animate = true, Modifier.size(208.dp))
+        LanternArt(
+            true,
+            animate = true,
+            Modifier.size(192.dp)
+                .semantics { contentDescription = "Послушать фонарик" }
+                .clickable(role = Role.Button, onClick = onCelebrate),
+        )
         Text("Фонарик зажжён!", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(7.dp))
         Text(lesson.title, color = ForestColors.Mint, textAlign = TextAlign.Center)
-        Hedgehog(Modifier.fillMaxWidth(0.53f).height(138.dp))
+        HedgehogGuide(
+            speaking, onCelebrate, Modifier.fillMaxWidth(0.53f).height(138.dp),
+            reaction = HedgehogReaction.Wave,
+            actionLabel = "Порадоваться с ёжиком",
+        )
         LanternButton("К лесной тропе", onBack, trailing = LanternIcon.Play)
     }
 }

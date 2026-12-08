@@ -32,6 +32,8 @@ import io.github.artemiygaer.hedgehog.design.ForestBackdrop
 import io.github.artemiygaer.hedgehog.design.LanternTheme
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
 import io.github.artemiygaer.hedgehog.letters.LetterGame
+import io.github.artemiygaer.hedgehog.letters.LetterEffect
+import io.github.artemiygaer.hedgehog.letters.LetterVoice
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
 private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
     val context = LocalContext.current
     val progress by prog.changes.collectAsState(initial = null)
+    val speaking by speech.speaking.collectAsState()
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
     var rewardId by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -105,11 +108,13 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     modifier = body,
                 )
                 reward != null -> {
-                    LaunchedEffect(reward.id) {
-                        if (current.effects) speech.play("letters/voice_lantern.wav", "letters/reward.wav")
-                        else speech.play("letters/voice_lantern.wav")
+                    fun celebrate() {
+                        speech.celebrate(LetterEffect.Lantern.clip.takeIf { current.effects }, LetterVoice.Lantern.clip)
                     }
-                    RewardScreen(reward, onBack = { map() }, modifier = body)
+                    LaunchedEffect(reward.id) {
+                        celebrate()
+                    }
+                    RewardScreen(reward, speaking, onCelebrate = { celebrate() }, onBack = { map() }, modifier = body)
                 }
                 lesson != null -> LetterGame(
                     lesson = lesson,
@@ -137,7 +142,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     LaunchedEffect(Unit) {
                         if (!welcomed) {
                             welcomed = true
-                            speech.play("letters/voice_welcome.wav")
+                            speech.play(LetterVoice.Welcome.clip)
                         }
                     }
                     CourseMap(
@@ -152,7 +157,9 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                             speech.stop()
                             settings = true
                         },
-                        onListen = { speech.play("letters/voice_welcome.wav") },
+                        onListen = { speech.play(LetterVoice.Welcome.clip) },
+                        onHedgehog = { speech.play(LetterVoice.Greeting.clip) },
+                        speaking = speaking,
                         modifier = body,
                     )
                 }

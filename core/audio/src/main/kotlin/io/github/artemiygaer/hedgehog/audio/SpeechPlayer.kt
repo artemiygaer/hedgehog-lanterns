@@ -6,9 +6,13 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Последовательное офлайн-воспроизведение. Повтор заменяет текущую очередь. */
 class SpeechPlayer(context: Context) {
+    private data class Clip(val path: String, val spoken: Boolean)
+
     private val assets = context.assets
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder()
@@ -22,11 +26,25 @@ class SpeechPlayer(context: Context) {
         }
         .build()
 
-    private val pending = ArrayDeque<String>()
+    private val pending = ArrayDeque<Clip>()
+    private val talking = MutableStateFlow(false)
+    val speaking = talking.asStateFlow()
     private var player: MediaPlayer? = null
     private var hasFocus = false
 
     fun play(vararg clips: String) {
+        start(clips.map { Clip(it, spoken = true) })
+    }
+
+    fun celebrate(effect: String?, line: String) {
+        val clips = buildList {
+            if (effect != null) add(Clip(effect, spoken = false))
+            add(Clip(line, spoken = true))
+        }
+        start(clips)
+    }
+
+    private fun start(clips: List<Clip>) {
         stop()
         if (clips.isEmpty()) return
         if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
@@ -37,6 +55,7 @@ class SpeechPlayer(context: Context) {
 
     fun stop() {
         pending.clear()
+        talking.value = false
         player?.release()
         player = null
         if (hasFocus) {
@@ -56,10 +75,15 @@ class SpeechPlayer(context: Context) {
         player = next
         try {
             next.setAudioAttributes(attributes)
-            assets.openFd(clip).use { asset ->
+            assets.openFd(clip.path).use { asset ->
                 next.setDataSource(asset.fileDescriptor, asset.startOffset, asset.length)
             }
-            next.setOnPreparedListener { if (player === it) it.start() }
+            next.setOnPreparedListener {
+                if (player === it) {
+                    it.start()
+                    talking.value = clip.spoken
+                }
+            }
             next.setOnCompletionListener { finishCurrent(it) }
             next.setOnErrorListener { failed, _, _ ->
                 finishCurrent(failed)
@@ -76,6 +100,7 @@ class SpeechPlayer(context: Context) {
     private fun finishCurrent(finished: MediaPlayer) {
         if (player !== finished) return
         player = null
+        talking.value = false
         finished.release()
         startNext()
     }

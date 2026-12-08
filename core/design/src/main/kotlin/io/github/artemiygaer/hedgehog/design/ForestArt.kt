@@ -73,7 +73,12 @@ private fun DrawScope.pine(base: Offset, half: Float, height: Float) {
 }
 
 @Composable
-fun Hedgehog(modifier: Modifier = Modifier, waving: Float = 0f, wink: Boolean = false) {
+fun Hedgehog(
+    modifier: Modifier = Modifier,
+    waving: Float = 0f,
+    wink: Boolean = false,
+    mouth: Float = 0f,
+) {
     Canvas(modifier) {
         withTransform({
             scale(size.width / 240f, size.height / 220f, Offset.Zero)
@@ -127,8 +132,10 @@ fun Hedgehog(modifier: Modifier = Modifier, waving: Float = 0f, wink: Boolean = 
             drawOval(Color(0xBCE7837F), Offset(143f, 132f), Size(24f, 13f))
             drawPath(Path().apply {
                 moveTo(175f, 145f)
-                quadraticTo(181f, 153f, 190f, 148f)
-            }, dark, style = Stroke(2.4f))
+                quadraticTo(181f, 153f + 13f * mouth, 190f, 148f)
+                quadraticTo(182f, 150f - 3f * mouth, 175f, 145f)
+                close()
+            }, dark)
             rotate(waving, Offset(108f, 154f)) {
                 drawPath(Path().apply {
                     moveTo(104f, 149f)

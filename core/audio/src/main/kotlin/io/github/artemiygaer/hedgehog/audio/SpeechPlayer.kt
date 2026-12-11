@@ -9,7 +9,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Последовательное офлайн-воспроизведение. Повтор заменяет текущую очередь. */
+/** Последовательное офлайн-воспроизведение с защитой от повторного запуска того же клипа. */
 class SpeechPlayer(context: Context) {
     private data class Clip(val path: String, val spoken: Boolean)
 
@@ -30,6 +30,8 @@ class SpeechPlayer(context: Context) {
     private val talking = MutableStateFlow(false)
     val speaking = talking.asStateFlow()
     private var player: MediaPlayer? = null
+    private var current: Clip? = null
+    private var request = emptyList<Clip>()
     private var hasFocus = false
 
     fun play(vararg clips: String) {
@@ -45,16 +47,20 @@ class SpeechPlayer(context: Context) {
     }
 
     private fun start(clips: List<Clip>) {
+        if (clips == request || clips.size == 1 && clips.first() == current) return
         stop()
         if (clips.isEmpty()) return
         if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
         hasFocus = true
+        request = clips
         pending.addAll(clips)
         startNext()
     }
 
     fun stop() {
         pending.clear()
+        request = emptyList()
+        current = null
         talking.value = false
         player?.release()
         player = null
@@ -73,6 +79,7 @@ class SpeechPlayer(context: Context) {
 
         val next = MediaPlayer()
         player = next
+        current = clip
         try {
             next.setAudioAttributes(attributes)
             assets.openFd(clip.path).use { asset ->

@@ -15,7 +15,11 @@ enum class LetterVoice(private val id: String) {
     InviteLantern("invite_lantern"),
     FoundFirefly("found_firefly"),
     FoundLeaf("found_leaf"),
-    FoundLantern("found_lantern");
+    FoundLantern("found_lantern"),
+    InviteMushroom("invite_mushroom"),
+    FoundMushroom("found_mushroom"),
+    InviteApple("invite_apple"),
+    FoundApple("found_apple");
 
     val clip: String get() = "letters/voice_$id.wav"
 }
@@ -24,7 +28,9 @@ enum class LetterEffect(private val id: String) {
     Spark("spark"),
     Leaf("leaf"),
     Lantern("lantern"),
-    Found("found");
+    Found("found"),
+    Mushroom("mushroom"),
+    Apple("apple");
 
     val clip: String get() = "letters/fx_$id.wav"
 }

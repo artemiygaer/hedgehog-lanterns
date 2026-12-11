@@ -44,14 +44,19 @@ class CourseInstrumentedTest {
 
     @Test
     fun completesEveryLessonAndShowsPersistedResults() {
-        val discoveries = listOf("Поймать светлячка", "Поднять листик", "Зажечь маленький фонарик")
+        val discoveries = listOf(
+            "Поймать светлячка", "Поднять листик", "Зажечь маленький фонарик",
+            "Подобрать грибочек", "Подобрать яблоко",
+        )
         launchGame()
         waitFor(By.text("Лесная тропа"))
         click(By.desc("Позвать ёжика"))
         capture("map")
         for ((lessonIndex, lesson) in LetterCourse.lessons.withIndex()) {
             click(By.text(if (lessonIndex == 0) "Играть" else "Продолжить"))
-            for ((index, _) in lesson.introduction.withIndex()) {
+            for ((index, letter) in lesson.introduction.withIndex()) {
+                waitFor(By.text(letter.glyph))
+                if (lessonIndex == 0 && index == 0) capture("intro")
                 click(By.text(if (index + 1 == lesson.introduction.size) "Играть" else "Дальше"))
             }
             for ((taskIndex, task) in lesson.tasks.withIndex()) {
@@ -61,13 +66,15 @@ class CourseInstrumentedTest {
                         if (lessonIndex == 0 && taskIndex == 0) {
                             click(By.desc("Ёжик, помоги с заданием"))
                             capture("letter")
-                            click(By.text(task.choices.first { it != task.target }.glyph))
+                            repeat(3) { click(By.text(task.choices.first { it != task.target }.glyph)) }
                             assertTrue(!device.hasObject(By.text("Получилось!")))
                             assertTrue(!device.hasObject(By.desc("Поймать светлячка")))
+                            assertTrue(!device.hasObject(By.text("Попробуй выделенный вариант")))
                         }
                         click(By.text(task.target.glyph))
                     }
                     LetterExercise.FindSound -> {
+                        waitFor(By.text(task.target.glyph))
                         if (lessonIndex == 0 && taskIndex == 1) capture("sound")
                         val correct = task.choices.indexOf(task.target) + 1
                         click(By.desc("Послушать звук $correct"))
@@ -79,6 +86,7 @@ class CourseInstrumentedTest {
                     val find = By.desc(discoveries[taskIndex])
                     waitFor(find)
                     if (taskIndex == 0) capture("reaction")
+                    if (taskIndex == 4) capture("finds")
                     SystemClock.sleep(540)
                     click(find)
                     waitFor(By.desc(if (taskIndex == 2) "Маленький фонарик горит" else "Находка у ёжика"))
@@ -101,6 +109,7 @@ class CourseInstrumentedTest {
         device.pressBack()
         launchGame()
         waitFor(By.text("6 из 6 фонариков"))
+        capture("map-complete")
         click(By.desc("Для родителей"))
         waitFor(By.text("29"))
     }

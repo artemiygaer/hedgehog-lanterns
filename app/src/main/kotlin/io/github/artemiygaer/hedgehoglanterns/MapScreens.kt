@@ -39,6 +39,7 @@ import io.github.artemiygaer.hedgehog.design.HedgehogReaction
 import io.github.artemiygaer.hedgehog.design.LanternArt
 import io.github.artemiygaer.hedgehog.design.LanternButton
 import io.github.artemiygaer.hedgehog.design.LanternIcon
+import io.github.artemiygaer.hedgehog.design.LetterTile
 import io.github.artemiygaer.hedgehog.design.RoundControl
 import io.github.artemiygaer.hedgehog.learning.LessonCard
 
@@ -52,6 +53,7 @@ internal fun CourseMap(
     onHedgehog: () -> Unit,
     speaking: Boolean,
     modifier: Modifier = Modifier,
+    finds: Int = 0,
 ) {
     val firstOpen = lessons.indexOfFirst { !progress[it.id].isComplete(it.taskCount) }
     val next = lessons.getOrNull(firstOpen) ?: lessons.first()
@@ -71,7 +73,7 @@ internal fun CourseMap(
             RoundControl(LanternIcon.Settings, "Для родителей", onSettings)
         }
         Spacer(Modifier.height(9.dp))
-        Hero(speaking, onHedgehog)
+        Hero(speaking, onHedgehog, finds)
         Spacer(Modifier.height(14.dp))
         LanternButton(
             when {
@@ -95,7 +97,7 @@ internal fun CourseMap(
 }
 
 @Composable
-private fun Hero(speaking: Boolean, onHedgehog: () -> Unit) {
+private fun Hero(speaking: Boolean, onHedgehog: () -> Unit, finds: Int) {
     val shape = RoundedCornerShape(29.dp)
     Box(
         Modifier.fillMaxWidth().heightIn(min = 195.dp)
@@ -114,7 +116,8 @@ private fun Hero(speaking: Boolean, onHedgehog: () -> Unit) {
         HedgehogGuide(
             speaking, onHedgehog,
             Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 7.dp)
-                .fillMaxWidth(0.49f).height(144.dp),
+                .fillMaxWidth(0.52f).height(144.dp),
+            finds = finds,
         )
     }
 }
@@ -148,7 +151,14 @@ private fun LessonTile(
             LanternArt(complete || current, animate = false, Modifier.size(60.dp))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(lesson.title, fontWeight = FontWeight.Bold, color = ForestColors.Cream)
-                Text(lesson.letters, fontSize = 13.sp, color = ForestColors.Mint.copy(alpha = if (open) 1f else 0.72f))
+                val glyphs = lesson.letters.split("  ")
+                if (glyphs.all { it.length == 1 }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (glyph in glyphs) LetterTile(glyph, limit = 24.dp)
+                    }
+                } else {
+                    Text(lesson.letters, fontSize = 13.sp, color = ForestColors.Mint)
+                }
             }
             val icon = when {
                 complete -> LanternIcon.Check
@@ -167,6 +177,7 @@ internal fun RewardScreen(
     onCelebrate: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    finds: Int = 0,
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
@@ -185,9 +196,10 @@ internal fun RewardScreen(
         Spacer(Modifier.height(7.dp))
         Text(lesson.title, color = ForestColors.Mint, textAlign = TextAlign.Center)
         HedgehogGuide(
-            speaking, onCelebrate, Modifier.fillMaxWidth(0.53f).height(138.dp),
-            reaction = HedgehogReaction.Wave,
+            speaking, onCelebrate, Modifier.fillMaxWidth().height(152.dp),
+            reaction = HedgehogReaction.Hop,
             actionLabel = "Порадоваться с ёжиком",
+            finds = finds,
         )
         LanternButton("К лесной тропе", onBack, trailing = LanternIcon.Play)
     }

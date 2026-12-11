@@ -32,6 +32,7 @@ import io.github.artemiygaer.hedgehog.design.ForestBackdrop
 import io.github.artemiygaer.hedgehog.design.LanternTheme
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
 import io.github.artemiygaer.hedgehog.letters.LetterGame
+import io.github.artemiygaer.hedgehog.letters.LetterRewards
 import io.github.artemiygaer.hedgehog.letters.LetterEffect
 import io.github.artemiygaer.hedgehog.letters.LetterVoice
 import java.io.IOException
@@ -93,6 +94,9 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
             }
             val lesson = course.firstOrNull { it.card.id == lessonId }
             val reward = cards.firstOrNull { it.id == rewardId }
+            val finds = cards.foldIndexed(0) { index, carried, card ->
+                carried or LetterRewards.earnedForLesson(index, current[card.id].completedTasks)
+            }
             when {
                 settings -> ParentScreen(
                     cards, current, onBack = { map() },
@@ -114,7 +118,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     LaunchedEffect(reward.id) {
                         celebrate()
                     }
-                    RewardScreen(reward, speaking, onCelebrate = { celebrate() }, onBack = { map() }, modifier = body)
+                    RewardScreen(reward, speaking, onCelebrate = { celebrate() }, onBack = { map() }, modifier = body, finds = finds)
                 }
                 lesson != null -> LetterGame(
                     lesson = lesson,
@@ -137,6 +141,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         rewardId = lesson.card.id
                     },
                     modifier = body,
+                    earnedFinds = finds,
                 )
                 else -> {
                     LaunchedEffect(Unit) {
@@ -161,6 +166,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         onHedgehog = { speech.play(LetterVoice.Greeting.clip) },
                         speaking = speaking,
                         modifier = body,
+                        finds = finds,
                     )
                 }
             }

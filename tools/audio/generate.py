@@ -19,28 +19,31 @@ MODEL_SHA256 = "d7d361caf78b8480bcd65a0c367af665a2bf6f06c8507306e3781dc7c6ce781b
 
 # Ударения передаются в модель явно. Одно действие занимает одну короткую фразу.
 LINES = {
-    "intro": "Косн+ись б+уквы. Посл+ушай зв+ук.",
-    "find_letter": "Найд+и б+укву для зв+ука.",
+    "intro": "Косн+ись б+уквы. Сл+ышишь зв+ук?",
+    "find_letter": "Лов+и зв+ук! Где ег+о б+уква?",
     "find_sound": "Посл+ушай вари+анты. Выбер+и зв+ук г+алочкой.",
     "guide_letter": "Теп+ерь нажм+и на б+укву.",
     "guide_sound": "Снач+ала нажм+и дин+амик. Пот+ом г+алочку под н+ужным зв+уком.",
     "hint": "Посмотр+и на ж+ёлтую к+арточку.",
-    "welcome": "Прив+ет! Я +ёжик. Помог+и мне заж+ечь фон+арики!",
-    "greeting": "Прив+ет! Косн+ись мен+я, +если н+ужна подск+азка.",
+    "welcome": "Прив+ет! Я +ёжик. Пойд+ём зажиг+ать фон+арики?",
+    "greeting": "Прив+ет! Я тут! Позов+и мен+я, +если н+ужна подск+азка.",
     "lantern": "Ур+а! Мы зажгл+и фон+арик!",
     "invite_firefly": "Ур+а! Пойм+ай светлячк+а!",
-    "invite_leaf": "В+ерно! Подним+и л+истик!",
+    "invite_leaf": "Ух т+ы! Л+истик! Подним+и ег+о!",
     "invite_lantern": "Т+очно! Зажг+и фон+арик!",
     "found_firefly": "Светляч+ок теп+ерь со мн+ой!",
-    "found_leaf": "Спас+ибо за л+истик!",
+    "found_leaf": "Л+истик на иг+олках! Щек+отно!",
     "found_lantern": "Свет+и, фон+арик!",
+    "invite_mushroom": "Зд+орово! Подбер+и гриб+очек!",
+    "found_mushroom": "Гриб+очек со мн+ой! Смотр+и, как ск+ачет!",
+    "invite_apple": "Вот +это д+а! Возьм+и +яблоко!",
+    "found_apple": "+Яблоко на иг+олках! Вот так нош+у!",
 }
 NAMES = {
     "a": "+А.", "o": "+О.", "u": "+У.", "m": "+Эм.", "s": "+Эс.",
     "n": "+Эн.", "l": "+Эль.", "r": "+Эр.", "k": "К+а.", "t": "Т+э.",
 }
 CONSONANTS = {"m": "m", "s": "s", "n": "n", "l": "l", "r": "ar", "k": "k", "t": "t"}
-SUSTAIN = {"a": 0.42, "o": 0.42, "u": 0.42, "m": 0.37, "n": 0.37, "l": 0.30, "s": 0.36}
 
 
 def resample(samples: np.ndarray, sample_rate: int) -> np.ndarray:
@@ -60,44 +63,36 @@ def active_audio(samples: np.ndarray) -> np.ndarray:
     return samples[max(0, audible[0] - margin):audible[-1] + margin + 1]
 
 
-def sustain(samples: np.ndarray, seconds: float) -> np.ndarray:
-    target = round(RATE * seconds)
-    if len(samples) >= target:
-        return samples
-
-    start = len(samples) // 5
-    end = len(samples) - start
-    middle = samples[start:end]
-    if len(middle) < 16:
-        return samples
-
-    # Для звонких звуков ищем повторяющийся период, чтобы стыки не меняли высоту.
-    # У шума [с] стыки смягчает короткое перекрытие.
-    correlation = signal.correlate(middle, middle, method="fft")[len(middle) - 1:]
-    first = RATE // 360
-    last = min(len(middle) // 2, RATE // 75)
-    if last > first:
-        period = int(np.argmax(correlation[first:last]) + first)
-        if correlation[period] > correlation[0] * 0.55:
-            end = start + (len(middle) // period) * period
-            middle = samples[start:end]
-    overlap = max(1, min(RATE // 240, len(middle) // 5))
-    blend = np.linspace(0.0, 1.0, overlap + 2)[1:-1]
-    result = samples[:end].copy()
-    while len(result) + len(samples) - end < target:
-        result[-overlap:] = result[-overlap:] * (1.0 - blend) + middle[:overlap] * blend
-        result = np.concatenate((result, middle[overlap:]))
-    return np.concatenate((result, samples[end:]))
+def steady_voiced(samples: np.ndarray) -> np.ndarray:
+    # Снимаем спектр одного периода из середины фонемы. Осциллятор сохраняет её
+    # тембр, а плавная огибающая даёт единственную атаку и единое окончание.
+    voiced = active_audio(samples)
+    center = len(voiced) // 2
+    probe = voiced[center - RATE // 230:center + RATE // 230]
+    periods = np.arange(RATE // 240, min(RATE // 80, len(voiced) - center - len(probe) // 2))
+    origin = center - len(probe) // 2
+    similarity = []
+    for period in periods:
+        window = voiced[origin + period:origin + period + len(probe)]
+        norm = np.linalg.norm(probe) * np.linalg.norm(window)
+        similarity.append(np.dot(probe, window) / max(norm, 1e-8))
+    peaks, _ = signal.find_peaks(similarity)
+    pitch = next((periods[index] for index in peaks if similarity[index] > 0.87),
+                 periods[int(np.argmax(similarity))])
+    cycle = voiced[center - pitch // 2:center - pitch // 2 + pitch]
+    spectrum = 2 * np.fft.rfft(cycle) / pitch
+    time = np.arange(round(RATE * 0.29)) / RATE
+    frequency = RATE / pitch
+    phase = 2 * np.pi * frequency * (1.025 * time - 0.10 * time * time)
+    harmonics = np.arange(1, min(len(spectrum), int(8500 / frequency)))
+    output = np.real(np.exp(1j * np.outer(phase, harmonics)) @ spectrum[harmonics])
+    onset = np.sin(np.minimum(time / 0.030, 1) * np.pi / 2)
+    release = np.sin(np.minimum((time[-1] - time) / 0.052, 1) * np.pi / 2)
+    return output * onset * release
 
 
 def save(name: str, samples: np.ndarray, level: float, ceiling: float = 0.86) -> None:
-    active = active_audio(samples)
-    if name.startswith("sound_"):
-        key = name.removeprefix("sound_")
-        if key in SUSTAIN:
-            active = sustain(active, SUSTAIN[key])
-
-    active = active.copy()
+    active = active_audio(samples).copy()
     frame = RATE // 120
     energy = [float(np.sqrt(np.mean(chunk * chunk))) for chunk in
               (active[i:i + frame] for i in range(0, len(active), frame))]
@@ -130,17 +125,19 @@ def synthesize_voice(path: Path) -> None:
     # Алфавит и индексы взяты из официального примера v5_cis_base_jit.
     symbols = "|||!'+,-.:;?hабвгдежзийклмнопрстуфхцчшщъыьэюяёєіїјўґғҕҗҙқҝҡңҥҫүұҳҷҹһӑӗәӝӟӣӥӧөӯӱӳӵӏ—… "
     alphabet = {character: index for index, character in enumerate(symbols)}
-    speaker = torch.tensor([22])  # ru_alexandr
+    character_voice = torch.tensor([44])  # ru_vika
+    teaching_voice = torch.tensor([22])  # ru_alexandr
 
-    def render(line: str) -> np.ndarray:
+    def render(line: str, speaker, rate: int = 48000) -> np.ndarray:
         ids = torch.tensor([[2, *(alphabet[character] for character in line.lower()), 1]])
         with torch.inference_mode():
-            return resample(model(ids, speaker).reshape(-1).cpu().numpy(), 48000)
+            samples = model(ids, speaker).reshape(-1).cpu().numpy()
+            return resample(samples, rate)
 
     for key, line in LINES.items():
-        save(f"voice_{key}", render(line), 0.15)
+        save(f"voice_{key}", render(line, character_voice, rate=49920), 0.15)
     for key, line in NAMES.items():
-        samples = render(line)
+        samples = render(line, teaching_voice)
         save(f"name_{key}", samples, 0.15)
         if key in {"a", "o", "u"}:
             save(f"sound_{key}", samples, 0.16)
@@ -190,11 +187,12 @@ def synthesize_consonants() -> None:
     if rate <= 0 or library.espeak_SetVoiceByName(b"ru") != 0:
         raise RuntimeError("Русский голос eSpeak NG недоступен")
     library.espeak_SetSynthCallback(collect)
-    library.espeak_SetParameter(1, 115, 0)
     try:
         for key, code in CONSONANTS.items():
             chunks.clear()
             phoneme_starts.clear()
+            # Длительность формирует сам синтезатор. У смычных сохраняем один короткий импульс.
+            library.espeak_SetParameter(1, 128 if key in {"k", "t", "r"} else 80, 0)
             phonemes = f"[[{code}]]".encode("ascii")
             result = library.espeak_Synth(phonemes, len(phonemes) + 1, 0, 1, 0, 0x101, None, None)
             if result != 0:
@@ -208,7 +206,10 @@ def synthesize_consonants() -> None:
                 if onset is None or onset <= 0:
                     raise ValueError(f"Движок не отметил начало [р]: {phoneme_starts}")
                 raw = raw[round(rate * onset / 1000):]
-            save(f"sound_{key}", resample(raw, rate), 0.16)
+            samples = resample(raw, rate)
+            if key in {"m", "n", "l"}:
+                samples = steady_voiced(samples)
+            save(f"sound_{key}", samples, 0.16)
     finally:
         library.espeak_Terminate()
 
@@ -219,6 +220,8 @@ def make_effects() -> None:
         "leaf": ((0, 392, 13), (0.11, 523.25, 12), (0.22, 659.25, 10)),
         "lantern": ((0, 523.25, 9), (0.10, 659.25, 9), (0.20, 783.99, 8)),
         "found": ((0, 783.99, 22), (0.07, 1046.5, 18)),
+        "mushroom": ((0, 329.63, 24), (0.11, 523.25, 16), (0.24, 698.46, 11)),
+        "apple": ((0, 523.25, 16), (0.08, 698.46, 21), (0.16, 587.33, 17), (0.26, 880, 14)),
     }
     time = np.arange(round(RATE * 0.55)) / RATE
     for name, notes in arrangements.items():

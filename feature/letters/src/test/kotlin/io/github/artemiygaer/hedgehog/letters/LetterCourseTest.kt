@@ -34,6 +34,6 @@ class LetterCourseTest {
         assertEquals(AnswerOutcome.Independent, Attempt().outcome())
         assertEquals(AnswerOutcome.Retry, Attempt().wrongAnswer().outcome())
         assertEquals(AnswerOutcome.Guided, Attempt().hint().outcome())
-        assertEquals(AnswerOutcome.Guided, Attempt().wrongAnswer().wrongAnswer().outcome())
+        assertEquals(AnswerOutcome.Retry, Attempt().wrongAnswer().wrongAnswer().outcome())
     }
 }

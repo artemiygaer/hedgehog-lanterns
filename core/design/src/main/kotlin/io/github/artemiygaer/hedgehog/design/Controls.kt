@@ -2,7 +2,8 @@ package io.github.artemiygaer.hedgehog.design
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 enum class LanternIcon { Back, Sound, Play, Check, Hint, Book, Lock, Settings }
@@ -61,10 +63,13 @@ fun LanternButton(
             contentColor = ForestColors.Ink,
         ),
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(label, modifier = Modifier.align(Alignment.Center))
-            if (trailing != null) {
-                DrawIcon(trailing, ForestColors.Ink, Modifier.align(Alignment.CenterEnd))
+        if (trailing == null) {
+            Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(20.dp))
+                Text(label, Modifier.weight(1f), textAlign = TextAlign.Center)
+                DrawIcon(trailing, ForestColors.Ink, Modifier.size(20.dp))
             }
         }
     }

@@ -141,7 +141,6 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         rewardId = lesson.card.id
                     },
                     modifier = body,
-                    earnedFinds = finds,
                 )
                 else -> {
                     LaunchedEffect(Unit) {

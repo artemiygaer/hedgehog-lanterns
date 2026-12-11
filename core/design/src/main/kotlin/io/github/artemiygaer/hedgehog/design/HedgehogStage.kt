@@ -159,8 +159,10 @@ fun HedgehogGuide(
             val direction = if (action == HedgehogReaction.Run && energy > 0.12f && cos(phase * TURN) < -0.23f) -1f else 1f
             rotate(lean, moving) {
                 scale(direction, 1f, moving) {
-                    drawCharacter(frames[face.ordinal], moving, Size(width, height))
-                    drawCarriedFinds(findArt, moving, width, angle, finds)
+                    val frame = Size(width, height)
+                    val hedgehog = frames[face.ordinal]
+                    drawCharacter(hedgehog, moving, frame)
+                    drawCarriedFinds(findArt, hedgehog, moving, frame, angle, finds)
                 }
             }
             if (orbit) drawOrbit(findArt.getValue(ForestFind.Firefly), moving, width, time)

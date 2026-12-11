@@ -14,7 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -34,15 +34,12 @@ fun LetterTile(
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, limit)
         val shape = RoundedCornerShape(21)
-        val border = if (highlighted) ForestColors.Amber else ForestColors.Leaf
+        val border = if (highlighted) ForestColors.Amber else Color(0xFF7DA89D)
+        val fill = if (highlighted) Color(0xFF644B2F) else Color(0xFF335651)
         Box(
             Modifier.size(side)
                 .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(ForestColors.Cream, if (highlighted) ForestColors.Amber else ForestColors.Mint)
-                    )
-                )
+                .background(fill)
                 .border(if (highlighted) 3.dp else 2.dp, border, shape)
                 .then(
                     if (onClick != null) Modifier.clickable(
@@ -57,13 +54,13 @@ fun LetterTile(
                 fontSize = fontSize,
                 lineHeight = fontSize,
                 fontWeight = FontWeight.Black,
-                color = ForestColors.Ink,
+                color = ForestColors.Cream,
                 maxLines = 1,
             )
             if (marker != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp)
-                        .size(22.dp).background(ForestColors.Pine, CircleShape),
+                        .size(22.dp).background(ForestColors.Night, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     DrawIcon(marker, ForestColors.Cream, Modifier.size(13.dp))

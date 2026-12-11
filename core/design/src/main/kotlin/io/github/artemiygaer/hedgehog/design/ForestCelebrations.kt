@@ -6,10 +6,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
@@ -31,25 +32,55 @@ internal fun rememberFindArt(): Map<ForestFind, ImageBitmap> {
 
 internal fun DrawScope.drawCarriedFinds(
     art: Map<ForestFind, ImageBitmap>,
+    hedgehog: ImageBitmap,
     center: Offset,
-    width: Float,
+    frame: Size,
     facing: Float,
     finds: Int,
 ) {
-    fun prop(find: ForestFind, offset: Offset, scale: Float, turn: Float) {
+    val width = frame.width
+    val turn = when {
+        facing >= 0.64f -> 1f
+        facing >= 0.23f -> 0.5f
+        else -> 0f
+    }
+
+    fun pinned(find: ForestFind, offset: Offset, scale: Float, tilt: Float) {
         if (!find.inCollection(finds)) return
         val at = center + offset * width
         val side = width * scale
-        val image = art.getValue(find)
-        rotate(turn, at) {
-            drawCharacter(image, at, Size(side * 1.11f, side * 1.11f), ColorFilter.tint(Color(0xFF244447)))
-            drawCharacter(image, at, Size(side, side))
+        val contact = at + Offset(0.018f, 0.255f) * side
+        val shadow = Size(side * 0.91f, side * 0.50f)
+        drawOval(
+            Brush.radialGradient(listOf(Color(0xBB281508), Color.Transparent), contact, shadow.width * 0.48f),
+            contact - Offset(shadow.width / 2f, shadow.height * 0.43f),
+            shadow,
+        )
+        rotate(tilt, at) {
+            drawCharacter(art.getValue(find), at, Size(side, side))
+        }
+
+        // Берём передние иголки из того же кадра, чтобы сохранить их свет и фактуру.
+        val edge = Path().apply {
+            moveTo(contact.x - side * 0.55f, contact.y + side * 0.03f)
+            for (index in 0..5) {
+                val x = contact.x - side * 0.43f + index * side * 0.165f
+                val tip = if (index % 2 == 0) -0.10f else -0.19f
+                lineTo(x, contact.y + side * tip)
+                lineTo(x + side * 0.11f, contact.y + side * 0.07f)
+            }
+            lineTo(contact.x + side * 0.58f, contact.y + side * 0.38f)
+            lineTo(contact.x - side * 0.55f, contact.y + side * 0.38f)
+            close()
+        }
+        clipPath(edge) {
+            drawCharacter(hedgehog, center, frame)
         }
     }
 
-    prop(ForestFind.Leaf, Offset(-0.39f + 0.06f * facing, -0.15f), 0.28f, -39f)
-    prop(ForestFind.Mushroom, Offset(-0.04f + 0.12f * facing, -0.34f), 0.26f, -9f)
-    prop(ForestFind.Apple, Offset(-0.27f, -0.29f), 0.25f, -17f)
+    pinned(ForestFind.Mushroom, Offset(-0.075f + turn * 0.17f, -0.30f), 0.25f, -12f + turn * 16f)
+    pinned(ForestFind.Apple, Offset(-0.26f + turn * 0.065f, -0.255f - turn * 0.045f), 0.246f, -14f)
+    pinned(ForestFind.Leaf, Offset(-0.35f + turn * 0.042f, -0.125f - turn * 0.018f), 0.243f, -43f)
     if (ForestFind.Lantern.inCollection(finds)) {
         val lantern = center + Offset(width * 0.37f, width * 0.26f)
         val radius = width * 0.14f
@@ -57,7 +88,9 @@ internal fun DrawScope.drawCarriedFinds(
             Brush.radialGradient(listOf(Color(0xCAFFC472), Color.Transparent), lantern, radius),
             radius, lantern,
         )
-        prop(ForestFind.Lantern, Offset(0.37f, 0.26f), 0.25f, 7f)
+        rotate(7f, lantern) {
+            drawCharacter(art.getValue(ForestFind.Lantern), lantern, Size(width * 0.25f, width * 0.25f))
+        }
     }
 }
 
@@ -88,14 +121,13 @@ internal fun DrawScope.drawOrbit(firefly: ImageBitmap, origin: Offset, width: Fl
     }
 }
 
-internal fun DrawScope.drawCharacter(bitmap: ImageBitmap, center: Offset, frame: Size, color: ColorFilter? = null) {
+internal fun DrawScope.drawCharacter(bitmap: ImageBitmap, center: Offset, frame: Size) {
     drawImage(
         bitmap,
         dstOffset = IntOffset(
             (center.x - frame.width / 2f).roundToInt(), (center.y - frame.height / 2f).roundToInt(),
         ),
         dstSize = IntSize(frame.width.roundToInt().coerceAtLeast(1), frame.height.roundToInt().coerceAtLeast(1)),
-        colorFilter = color,
     )
 }
 

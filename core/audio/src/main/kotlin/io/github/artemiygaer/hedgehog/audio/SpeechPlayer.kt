@@ -38,12 +38,19 @@ class SpeechPlayer(context: Context) {
         start(clips.map { Clip(it, spoken = true) })
     }
 
-    fun celebrate(effect: String?, line: String) {
+    fun celebrate(effect: String?, line: String, afterPlaying: String? = null) {
         val clips = buildList {
             if (effect != null) add(Clip(effect, spoken = false))
             add(Clip(line, spoken = true))
         }
-        start(clips)
+        val active = current
+        if (active != null && active.path == afterPlaying) {
+            pending.clear()
+            pending.addAll(clips)
+            request = listOf(active) + clips
+        } else {
+            start(clips)
+        }
     }
 
     private fun start(clips: List<Clip>) {

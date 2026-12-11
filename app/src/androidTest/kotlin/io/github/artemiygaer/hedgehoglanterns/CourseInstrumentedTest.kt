@@ -56,6 +56,8 @@ class CourseInstrumentedTest {
                 assertTrue("Повтор не прерывает текущую реплику", player.speaking.value)
                 player.play(line, Letter.M.soundClip)
                 assertTrue("Общая первая реплика продолжает звучать", player.speaking.value)
+                player.celebrate(null, LetterVoice.FoundLeaf.clip, afterPlaying = line)
+                assertTrue("Награда ждёт окончания уже звучащего клипа", player.speaking.value)
             }
         } finally {
             instrumentation.runOnMainSync { player.stop() }
@@ -83,6 +85,7 @@ class CourseInstrumentedTest {
             }
             for ((taskIndex, task) in lesson.tasks.withIndex()) {
                 waitFor(By.text("Задание ${taskIndex + 1} из ${lesson.tasks.size}"))
+                if (lessonIndex == 1 && taskIndex == 0) capture("lesson-reset")
                 when (task.exercise) {
                     LetterExercise.FindLetter -> {
                         if (lessonIndex == 0 && taskIndex == 0) {
@@ -139,6 +142,10 @@ class CourseInstrumentedTest {
         launchGame()
         waitFor(By.text("6 из 6 фонариков"))
         capture("map-complete")
+        click(By.text("Играть ещё"))
+        waitFor(By.text("Знакомимся"))
+        capture("replay-intro")
+        device.pressBack()
         click(By.desc("Для родителей"))
         waitFor(By.text("28"))
     }

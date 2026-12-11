@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Подготавливает короткие русские реплики, звуки букв и лесные эффекты."""
+"""Подготавливает русские реплики, названия букв и лесные эффекты."""
 
 import argparse
-import ctypes
 import hashlib
 import math
 from pathlib import Path
@@ -43,7 +42,6 @@ NAMES = {
     "a": "+А.", "o": "+О.", "u": "+У.", "m": "+Эм.", "s": "+Эс.",
     "n": "+Эн.", "l": "+Эль.", "r": "+Эр.", "k": "К+а.", "t": "Т+э.",
 }
-CONSONANTS = {"m": "m", "s": "s", "n": "n", "l": "l", "r": "ar", "k": "k", "t": "t"}
 
 
 def resample(samples: np.ndarray, sample_rate: int) -> np.ndarray:
@@ -61,34 +59,6 @@ def active_audio(samples: np.ndarray) -> np.ndarray:
     audible = np.flatnonzero(np.abs(samples) > max(0.0004, peak * 0.014))
     margin = RATE // 120
     return samples[max(0, audible[0] - margin):audible[-1] + margin + 1]
-
-
-def steady_voiced(samples: np.ndarray) -> np.ndarray:
-    # Снимаем спектр одного периода из середины фонемы. Осциллятор сохраняет её
-    # тембр, а плавная огибающая даёт единственную атаку и единое окончание.
-    voiced = active_audio(samples)
-    center = len(voiced) // 2
-    probe = voiced[center - RATE // 230:center + RATE // 230]
-    periods = np.arange(RATE // 240, min(RATE // 80, len(voiced) - center - len(probe) // 2))
-    origin = center - len(probe) // 2
-    similarity = []
-    for period in periods:
-        window = voiced[origin + period:origin + period + len(probe)]
-        norm = np.linalg.norm(probe) * np.linalg.norm(window)
-        similarity.append(np.dot(probe, window) / max(norm, 1e-8))
-    peaks, _ = signal.find_peaks(similarity)
-    pitch = next((periods[index] for index in peaks if similarity[index] > 0.87),
-                 periods[int(np.argmax(similarity))])
-    cycle = voiced[center - pitch // 2:center - pitch // 2 + pitch]
-    spectrum = 2 * np.fft.rfft(cycle) / pitch
-    time = np.arange(round(RATE * 0.29)) / RATE
-    frequency = RATE / pitch
-    phase = 2 * np.pi * frequency * (1.025 * time - 0.10 * time * time)
-    harmonics = np.arange(1, min(len(spectrum), int(8500 / frequency)))
-    output = np.real(np.exp(1j * np.outer(phase, harmonics)) @ spectrum[harmonics])
-    onset = np.sin(np.minimum(time / 0.030, 1) * np.pi / 2)
-    release = np.sin(np.minimum((time[-1] - time) / 0.052, 1) * np.pi / 2)
-    return output * onset * release
 
 
 def save(name: str, samples: np.ndarray, level: float, ceiling: float = 0.86) -> None:
@@ -139,79 +109,6 @@ def synthesize_voice(path: Path) -> None:
     for key, line in NAMES.items():
         samples = render(line, teaching_voice)
         save(f"name_{key}", samples, 0.15)
-        if key in {"a", "o", "u"}:
-            save(f"sound_{key}", samples, 0.16)
-
-
-def synthesize_consonants() -> None:
-    from espeakng_loader import get_data_path, load_library
-
-    library = load_library()
-    if library is None:
-        raise RuntimeError("eSpeak NG недоступен")
-
-    class PhonemeEvent(ctypes.Structure):
-        _fields_ = [
-            ("kind", ctypes.c_int), ("identifier", ctypes.c_uint), ("text_position", ctypes.c_int),
-            ("length", ctypes.c_int), ("milliseconds", ctypes.c_int), ("sample", ctypes.c_int),
-            ("user_data", ctypes.c_void_p), ("phoneme", ctypes.c_char * 8),
-        ]
-
-    callback_type = ctypes.CFUNCTYPE(
-        ctypes.c_int, ctypes.POINTER(ctypes.c_short), ctypes.c_int, ctypes.POINTER(PhonemeEvent),
-    )
-    chunks = []
-    phoneme_starts = []
-
-    @callback_type
-    def collect(data, count, events):
-        if data and count:
-            chunks.append(ctypes.string_at(data, count * 2))
-        if events:
-            index = 0
-            while events[index].kind:
-                event = events[index]
-                if event.kind == 7:
-                    phoneme_starts.append((event.phoneme, event.milliseconds))
-                index += 1
-        return 0
-
-    library.espeak_Initialize.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
-    library.espeak_SetSynthCallback.argtypes = [callback_type]
-    library.espeak_SetVoiceByName.argtypes = [ctypes.c_char_p]
-    library.espeak_Synth.argtypes = [
-        ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint, ctypes.c_int,
-        ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p,
-    ]
-    rate = library.espeak_Initialize(2, 0, str(Path(get_data_path()).parent).encode(), 1)
-    if rate <= 0 or library.espeak_SetVoiceByName(b"ru") != 0:
-        raise RuntimeError("Русский голос eSpeak NG недоступен")
-    library.espeak_SetSynthCallback(collect)
-    try:
-        for key, code in CONSONANTS.items():
-            chunks.clear()
-            phoneme_starts.clear()
-            # Длительность формирует сам синтезатор. У смычных сохраняем один короткий импульс.
-            library.espeak_SetParameter(1, 128 if key in {"k", "t", "r"} else 80, 0)
-            phonemes = f"[[{code}]]".encode("ascii")
-            result = library.espeak_Synth(phonemes, len(phonemes) + 1, 0, 1, 0, 0x101, None, None)
-            if result != 0:
-                raise RuntimeError(f"Ошибка синтеза eSpeak NG для {key}: {result}")
-            library.espeak_Synchronize()
-            raw = np.frombuffer(b"".join(chunks), dtype="<i2") / 32768
-            if key == "r":
-                # После гласного движок формирует трель без добавочного [ə].
-                # Точная метка фонемы сохраняет только [р] из контекста «ар».
-                onset = next((milliseconds for name, milliseconds in phoneme_starts if name == b"r"), None)
-                if onset is None or onset <= 0:
-                    raise ValueError(f"Движок не отметил начало [р]: {phoneme_starts}")
-                raw = raw[round(rate * onset / 1000):]
-            samples = resample(raw, rate)
-            if key in {"m", "n", "l"}:
-                samples = steady_voiced(samples)
-            save(f"sound_{key}", samples, 0.16)
-    finally:
-        library.espeak_Terminate()
 
 
 def make_effects() -> None:
@@ -235,13 +132,8 @@ def make_effects() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", type=Path, help="Официальный v5_cis_base_nostress.jit")
-    parser.add_argument("--consonants-only", action="store_true", help="Перегенерировать согласные и эффекты")
+    parser.add_argument("--model", type=Path, required=True, help="Официальный v5_cis_base_nostress.jit")
     args = parser.parse_args()
-    if not args.consonants_only and args.model is None:
-        parser.error("Укажите --model или --consonants-only")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    if not args.consonants_only:
-        synthesize_voice(args.model)
-    synthesize_consonants()
+    synthesize_voice(args.model)
     make_effects()

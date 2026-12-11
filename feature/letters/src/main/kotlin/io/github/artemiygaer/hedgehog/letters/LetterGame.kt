@@ -61,7 +61,6 @@ fun LetterGame(
     onBack: () -> Unit,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
-    earnedFinds: Int = 0,
 ) {
     var taskIndex by rememberSaveable(lesson.card.id) { mutableIntStateOf(startTask) }
     var introIndex by rememberSaveable(lesson.card.id) {
@@ -87,7 +86,7 @@ fun LetterGame(
     val speaking by speech.speaking.collectAsState()
     val lessonNumber = LetterCourse.lessons.indexOf(lesson).coerceAtLeast(0)
     val reward = LetterRewards.forTask(lessonNumber, taskIndex)
-    val previousFinds = earnedFinds or LetterRewards.earnedForLesson(lessonNumber, taskIndex)
+    val previousFinds = LetterRewards.earnedForLesson(lessonNumber, taskIndex)
 
     fun repeat() {
         if (introduction != null) {
@@ -116,7 +115,10 @@ fun LetterGame(
         if (answered) return
         if (letter == task.target) {
             answered = true
-            speech.celebrate(reward.sound.clip.takeIf { effects }, reward.invitation.clip)
+            speech.celebrate(
+                reward.sound.clip.takeIf { effects }, reward.invitation.clip,
+                afterPlaying = task.target.soundClip,
+            )
         } else {
             mistakes = attempt.wrongAnswer().mistakes
         }
@@ -151,7 +153,6 @@ fun LetterGame(
                 HedgehogGuide(
                     speaking, ::askHedgehog, Modifier.weight(1f).height(126.dp),
                     actionLabel = "Ёжик, покажи звук",
-                    finds = previousFinds,
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -209,7 +210,7 @@ fun LetterGame(
                 reaction = reaction,
                 gesture = HedgehogReaction.Guide,
                 actionLabel = if (answered) "Ёжик, повтори звук" else "Ёжик, помоги с заданием",
-                finds = previousFinds or if (collected) reward.find.mask else 0,
+                finds = previousFinds or if (answered) reward.find.mask else 0,
                 event = taskIndex,
             )
         }
@@ -268,7 +269,10 @@ fun LetterGame(
                         onCollect = {
                             if (!collected) {
                                 collected = true
-                                speech.celebrate(LetterEffect.Found.clip.takeIf { effects }, reward.thanks.clip)
+                                speech.celebrate(
+                                    LetterEffect.Found.clip.takeIf { effects }, reward.thanks.clip,
+                                    afterPlaying = task.target.soundClip,
+                                )
                             }
                         },
                     )

@@ -54,7 +54,7 @@ jobs:
             adb shell am instrument -w io.github.artemiygaer.hedgehoglanterns.test/androidx.test.runner.AndroidJUnitRunner > build/instrumentation.txt
             cat build/instrumentation.txt
             grep -q 'OK (2 tests)' build/instrumentation.txt
-            for screen in map face intro letter sound reaction finds reward map-complete; do adb exec-out run-as io.github.artemiygaer.hedgehoglanterns cat "cache/$screen.png" > "build/screenshots/$screen.png" && file -b --mime-type "build/screenshots/$screen.png" | grep -qx image/png || exit 1; done
+            for screen in map face intro letter sound reaction finds reward lesson-reset map-complete replay-intro; do adb exec-out run-as io.github.artemiygaer.hedgehoglanterns cat "cache/$screen.png" > "build/screenshots/$screen.png" && file -b --mime-type "build/screenshots/$screen.png" | grep -qx image/png || exit 1; done
       - name: Сохранить отчёты и снимки
         if: always()
         uses: actions/upload-artifact@v4

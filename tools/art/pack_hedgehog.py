@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops
 from scipy import ndimage
 
 
@@ -22,8 +22,8 @@ def frame(image: Image.Image) -> Image.Image:
     sizes[0] = 0
     if not sizes.max():
         raise ValueError("Кадр должен содержать рисунок с альфа-каналом")
-    silhouette = Image.fromarray(np.uint8(islands == sizes.argmax()) * 255)
-    mask = ImageChops.multiply(alpha, silhouette.filter(ImageFilter.MaxFilter(19)))
+    silhouette = ndimage.maximum_filter(islands == sizes.argmax(), size=19)
+    mask = ImageChops.multiply(alpha, Image.fromarray(silhouette.astype(np.uint8) * 255))
     image.putalpha(mask)
     crop = image.crop(mask.getbbox())
     crop.thumbnail((684, 562), Image.Resampling.LANCZOS)
@@ -47,7 +47,7 @@ def cells(image: Image.Image, columns: int, rows: int):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("side", "turning", "front", "poses", "front-poses"):
+    for key in ("side", "turning", "front", "poses", "front-poses", "eyes"):
         parser.add_argument("--" + key, type=Path, required=True)
     args = parser.parse_args()
     OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -59,6 +59,9 @@ def main():
             save(name, pose)
     with Image.open(args.front_poses) as image:
         for name, pose in zip(("front_talk", "front_wave"), cells(image, 2, 1)):
+            save(name, pose)
+    with Image.open(args.eyes) as image:
+        for name, pose in zip(("front_blink", "look_left", "look_right", "wink"), cells(image, 2, 2)):
             save(name, pose)
 
 

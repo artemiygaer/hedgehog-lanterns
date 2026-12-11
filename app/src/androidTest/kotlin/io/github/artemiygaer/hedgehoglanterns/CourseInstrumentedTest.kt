@@ -72,7 +72,7 @@ class CourseInstrumentedTest {
         waitFor(By.text("Лесная тропа"))
         capture("map")
         click(By.desc("Позвать ёжика"))
-        SystemClock.sleep(500)
+        waitFor(By.descContains("Ёжик смотрит на тебя"))
         capture("face")
         for ((lessonIndex, lesson) in LetterCourse.lessons.withIndex()) {
             click(By.text(if (lessonIndex == 0) "Играть" else "Продолжить"))

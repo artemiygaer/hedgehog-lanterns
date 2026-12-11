@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -68,9 +69,10 @@ fun ForestFindButton(
         if (!collected) {
             Canvas(Modifier.fillMaxSize()) {
                 val glow = pulse?.value ?: 0.76f
-                val radius = size.minDimension * (0.50f + glow * 0.12f)
-                val tint = ForestColors.Amber.copy(alpha = 0.35f + glow * 0.56f)
+                val radius = size.minDimension * (0.47f + glow * 0.11f)
+                val tint = Color(0xFFA8FFE4).copy(alpha = 0.38f + glow * 0.52f)
                 drawCircle(Brush.radialGradient(listOf(tint, tint, Color.Transparent), center, radius), radius)
+                drawCircle(tint, size.minDimension * 0.433f, style = Stroke(1.7.dp.toPx()))
             }
         }
         Surface(

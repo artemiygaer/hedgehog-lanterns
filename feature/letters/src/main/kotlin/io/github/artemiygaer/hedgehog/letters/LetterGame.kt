@@ -209,7 +209,7 @@ fun LetterGame(
                 reaction = reaction,
                 gesture = HedgehogReaction.Guide,
                 actionLabel = if (answered) "Ёжик, повтори звук" else "Ёжик, помоги с заданием",
-                finds = previousFinds or if (answered) reward.find.mask else 0,
+                finds = previousFinds or if (collected) reward.find.mask else 0,
                 event = taskIndex,
             )
         }

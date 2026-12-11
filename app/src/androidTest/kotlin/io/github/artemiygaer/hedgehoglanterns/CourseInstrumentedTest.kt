@@ -8,6 +8,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.letters.Letter
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
 import io.github.artemiygaer.hedgehog.letters.LetterEffect
@@ -39,6 +40,25 @@ class CourseInstrumentedTest {
                     metadata.release()
                 }
             }
+        }
+
+        launchGame()
+        waitFor(By.text("Лесная тропа"))
+        val player = SpeechPlayer(context)
+        val line = LetterVoice.GuideSound.clip
+        instrumentation.runOnMainSync { player.play(line) }
+        try {
+            val deadline = SystemClock.elapsedRealtime() + 3000
+            while (!player.speaking.value && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(30)
+            assertTrue("Реплика начала звучать", player.speaking.value)
+            instrumentation.runOnMainSync {
+                player.play(line)
+                assertTrue("Повтор не прерывает текущую реплику", player.speaking.value)
+                player.play(line, Letter.M.soundClip)
+                assertTrue("Общая первая реплика продолжает звучать", player.speaking.value)
+            }
+        } finally {
+            instrumentation.runOnMainSync { player.stop() }
         }
     }
 
@@ -77,6 +97,13 @@ class CourseInstrumentedTest {
                         waitFor(By.text(task.target.glyph))
                         if (lessonIndex == 0 && taskIndex == 1) capture("sound")
                         val correct = task.choices.indexOf(task.target) + 1
+                        if (lessonIndex == 0 && taskIndex == 1) {
+                            val other = if (correct == 1) 2 else 1
+                            click(By.desc("Послушать звук $other"))
+                            click(By.desc("Выбрать звук $other"))
+                            assertTrue(!device.hasObject(By.text("Получилось!")))
+                            assertTrue(!device.hasObject(By.desc("Поднять листик")))
+                        }
                         click(By.desc("Послушать звук $correct"))
                         click(By.desc("Выбрать звук $correct"))
                     }
@@ -111,7 +138,7 @@ class CourseInstrumentedTest {
         waitFor(By.text("6 из 6 фонариков"))
         capture("map-complete")
         click(By.desc("Для родителей"))
-        waitFor(By.text("29"))
+        waitFor(By.text("28"))
     }
 
     private fun click(selector: BySelector) = waitFor(selector).click()

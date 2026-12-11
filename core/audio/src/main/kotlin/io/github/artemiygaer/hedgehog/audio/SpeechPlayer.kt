@@ -47,7 +47,13 @@ class SpeechPlayer(context: Context) {
     }
 
     private fun start(clips: List<Clip>) {
-        if (clips == request || clips.size == 1 && clips.first() == current) return
+        if (clips == request) return
+        if (current != null && clips.firstOrNull() == current) {
+            pending.clear()
+            pending.addAll(clips.drop(1))
+            request = clips
+            return
+        }
         stop()
         if (clips.isEmpty()) return
         if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return

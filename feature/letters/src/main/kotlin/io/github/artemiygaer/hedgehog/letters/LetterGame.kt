@@ -1,6 +1,7 @@
 package io.github.artemiygaer.hedgehog.letters
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -331,9 +333,14 @@ private fun SoundChoice(
             Box(contentAlignment = Alignment.Center) { DrawIcon(LanternIcon.Sound, ForestColors.Ink) }
         }
         Surface(
-            onClick = onChoose,
-            enabled = available && heard,
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .clickable(
+                    enabled = available && heard,
+                    indication = null,
+                    interactionSource = null,
+                    role = Role.Button,
+                    onClick = onChoose,
+                )
                 .semantics { contentDescription = "Выбрать звук $index" },
             color = if (correct || heard && available) ForestColors.Amber else ForestColors.Pine,
             shape = RoundedCornerShape(18.dp),

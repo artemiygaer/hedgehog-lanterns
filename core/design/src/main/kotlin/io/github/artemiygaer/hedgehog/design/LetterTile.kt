@@ -44,7 +44,11 @@ fun LetterTile(
                     )
                 )
                 .border(if (highlighted) 3.dp else 2.dp, border, shape)
-                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+                .then(
+                    if (onClick != null) Modifier.clickable(
+                        interactionSource = null, indication = null, role = Role.Button, onClick = onClick,
+                    ) else Modifier,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             val fontSize = (side.value * 0.63f / LocalDensity.current.fontScale).sp

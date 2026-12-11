@@ -104,7 +104,7 @@ fun HedgehogGuide(
                     focus = Offset(2f * tap.position.x / size.width - 1f, 1f - 2f * tap.position.y / size.height)
                 }
             }
-            .clickable(role = Role.Button) {
+            .clickable(interactionSource = null, indication = null, role = Role.Button) {
                 taps++
                 onTap()
             },

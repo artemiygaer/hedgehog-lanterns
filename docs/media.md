@@ -12,6 +12,12 @@
 
 ## Фонарик и реакции
 
-Геометрия фонарика сделана в Forma 0.4.5. Android хранит два прозрачных PNG и анимирует свечение. Ёжик состоит из объёмных деталей с координатами по трём осям. `HedgehogModel.kt` проецирует детали на Compose Canvas, `HedgehogStage.kt` отвечает за движения и мимику, а `HedgehogFinds.kt` рисует аксессуары и орбиты светлячков. При отключённых системных анимациях находки доступны в статичном виде. [Forma](https://github.com/wrong-nebula/forma)
+Геометрия фонарика, светлячка, листика, яблока и грибочка сделана в Forma 0.4.5. Для фонарика используется рендер Forma, а для остальных находок — прозрачный студийный рендер Blender. Android выводит готовые текстуры и добавляет мягкую пульсацию и свечение. [Forma](https://github.com/wrong-nebula/forma), [Blender](https://docs.blender.org/manual/en/latest/render/)
 
-Для повторной генерации спрайтов фонарика нужны Node.js, Python и Pillow. Команда `python tools/art/render_lantern.py` запускает Forma через `npx` и сохраняет PNG в `core/design/src/main/res/drawable-nodpi/`.
+Ёжик анимируется из утверждённых изображений ImageGen. Есть три ракурса поворота, а также кадры речи, бега, моргания и взмаха лапой. `HedgehogSprite.kt` плавно смещает участки текстуры для мимики и взгляда. `HedgehogStage.kt` переключает ракурсы и управляет движением персонажа и находок. При отключённых системных анимациях доступны статичные позы и все кнопки.
+
+- `python tools/art/render_lantern.py` запускает Forma через `npx` и пересобирает два состояния фонарика. Нужны Node.js, Python и Pillow.
+- `blender --background --python tools/art/render_finds.py` переносит геометрию четырёх находок из `tools/art/finds.forma` в Blender и рендерит PNG.
+- `python tools/art/pack_hedgehog.py --help` показывает параметры упаковки исходных прозрачных кадров в WebP. Нужны Pillow, NumPy и SciPy.
+
+Готовые изображения лежат в `core/design/src/main/res/drawable-nodpi/`. Для обычной сборки APK генерация не требуется.

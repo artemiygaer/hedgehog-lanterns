@@ -2,9 +2,15 @@ package io.github.artemiygaer.hedgehog.design
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
@@ -13,17 +19,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class ForestFind(val action: String) {
-    Firefly("Поймать светлячка"),
-    Leaf("Поднять листик"),
-    Lantern("Зажечь маленький фонарик"),
-    Mushroom("Подобрать грибочек"),
-    Apple("Подобрать яблоко");
+enum class ForestFind(val action: String, internal val sprite: Int) {
+    Firefly("Поймать светлячка", R.drawable.find_firefly),
+    Leaf("Поднять листик", R.drawable.find_leaf),
+    Lantern("Зажечь маленький фонарик", R.drawable.lantern_on),
+    Mushroom("Подобрать грибочек", R.drawable.find_mushroom),
+    Apple("Подобрать яблоко", R.drawable.find_apple);
 
     val mask: Int get() = 1 shl ordinal
     internal fun inCollection(collection: Int) = collection and mask != 0
@@ -41,33 +50,53 @@ fun ForestFindButton(
     LaunchedEffect(motion) {
         if (motion) arrival.animateTo(1f, tween(540))
     }
+    val pulse = if (!collected && motion) {
+        rememberInfiniteTransition(label = "forest find").animateFloat(
+            0.15f, 1f, infiniteRepeatable(tween(840), RepeatMode.Reverse), label = "find glow",
+        )
+    } else null
 
-    Surface(
-        onClick = onCollect,
-        enabled = !collected,
-        shape = CircleShape,
-        color = if (collected) ForestColors.Moss else ForestColors.Cream,
-        modifier = modifier.size(65.dp)
+    Box(
+        modifier.size(72.dp)
             .graphicsLayer {
                 translationY = (1f - arrival.value) * size.height * 0.6f
                 scaleX = 0.84f + 0.16f * arrival.value
                 scaleY = scaleX
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!collected) {
+            Canvas(Modifier.fillMaxSize()) {
+                val glow = pulse?.value ?: 0.76f
+                val radius = size.minDimension * (0.50f + glow * 0.12f)
+                val tint = ForestColors.Amber.copy(alpha = 0.35f + glow * 0.56f)
+                drawCircle(Brush.radialGradient(listOf(tint, tint, Color.Transparent), center, radius), radius)
             }
-            .semantics {
+        }
+        Surface(
+            onClick = onCollect,
+            enabled = !collected,
+            shape = CircleShape,
+            color = if (collected) ForestColors.Moss else ForestColors.Cream,
+            modifier = Modifier.size(57.dp).semantics {
                 contentDescription = when {
                     !collected -> find.action
                     find == ForestFind.Lantern -> "Маленький фонарик горит"
                     else -> "Находка у ёжика"
                 }
             },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (find == ForestFind.Lantern) {
-                LanternArt(lit = collected, animate = collected, Modifier.size(58.dp))
-            } else {
-                Canvas(Modifier.size(51.dp)) {
-                    val camera = HedgehogCamera(center, size.minDimension * 1.65f, -0.1f)
-                    drawFind(find, camera, Point3(0f, 0f, 0f), 1f)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (find == ForestFind.Lantern) {
+                    LanternArt(lit = collected, animate = collected, Modifier.size(54.dp))
+                } else {
+                    Image(
+                        painterResource(find.sprite), null,
+                        Modifier.size(49.dp).graphicsLayer {
+                            scaleX = 0.94f + (pulse?.value ?: 0.5f) * 0.15f
+                            scaleY = scaleX
+                        },
+                    )
                 }
             }
         }

@@ -70,8 +70,10 @@ class CourseInstrumentedTest {
         )
         launchGame()
         waitFor(By.text("Лесная тропа"))
-        click(By.desc("Позвать ёжика"))
         capture("map")
+        click(By.desc("Позвать ёжика"))
+        SystemClock.sleep(500)
+        capture("face")
         for ((lessonIndex, lesson) in LetterCourse.lessons.withIndex()) {
             click(By.text(if (lessonIndex == 0) "Играть" else "Продолжить"))
             for ((index, letter) in lesson.introduction.withIndex()) {

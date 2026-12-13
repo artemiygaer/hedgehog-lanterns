@@ -47,7 +47,7 @@ fun ForestFindButton(
     modifier: Modifier = Modifier,
 ) {
     val motion = ValueAnimator.areAnimatorsEnabled()
-    val arrival = remember { Animatable(if (motion) 0f else 1f) }
+    val arrival = remember { Animatable(if (motion && !collected) 0f else 1f) }
     LaunchedEffect(motion) {
         if (motion) arrival.animateTo(1f, tween(540))
     }
@@ -58,9 +58,9 @@ fun ForestFindButton(
     } else null
 
     Box(
-        modifier.size(72.dp)
+        modifier.size(80.dp)
             .graphicsLayer {
-                translationY = (1f - arrival.value) * size.height * 0.6f
+                translationY = (1f - arrival.value) * size.height * 0.18f
                 scaleX = 0.84f + 0.16f * arrival.value
                 scaleY = scaleX
             },
@@ -80,7 +80,7 @@ fun ForestFindButton(
             enabled = !collected,
             shape = CircleShape,
             color = if (collected) ForestColors.Moss else ForestColors.Cream,
-            modifier = Modifier.size(57.dp).semantics {
+            modifier = Modifier.size(66.dp).semantics {
                 contentDescription = when {
                     !collected -> find.action
                     find == ForestFind.Lantern -> "Маленький фонарик горит"
@@ -89,12 +89,14 @@ fun ForestFindButton(
             },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (find == ForestFind.Lantern) {
-                    LanternArt(lit = collected, animate = collected, Modifier.size(54.dp))
+                if (collected) {
+                    DrawIcon(LanternIcon.Check, ForestColors.Cream, Modifier.size(34.dp))
+                } else if (find == ForestFind.Lantern) {
+                    LanternArt(lit = false, animate = false, Modifier.size(60.dp))
                 } else {
                     Image(
                         painterResource(find.sprite), null,
-                        Modifier.size(49.dp).graphicsLayer {
+                        Modifier.size(55.dp).graphicsLayer {
                             scaleX = 0.94f + (pulse?.value ?: 0.5f) * 0.15f
                             scaleY = scaleX
                         },

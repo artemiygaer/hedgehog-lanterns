@@ -15,6 +15,7 @@ class SpeechPlayer(context: Context) {
         val path: String,
         val spoken: Boolean,
         val sample: Boolean = false,
+        val example: Boolean = false,
         val onHeard: (() -> Unit)? = null,
     )
 
@@ -57,8 +58,11 @@ class SpeechPlayer(context: Context) {
     ) {
         start(buildList {
             if (before != null) add(Clip(before, spoken = true))
-            add(Clip(path, spoken = true, sample = true, onHeard = onHeard))
-            if (example != null) add(Clip(example, spoken = true, sample = true))
+            // Звук и его слово — один образец. Зачёт только после последней записи.
+            add(Clip(path, spoken = true, sample = true, onHeard = if (example == null) onHeard else null))
+            if (example != null) {
+                add(Clip(example, spoken = true, sample = true, example = true, onHeard = onHeard))
+            }
             if (after != null) add(Clip(after, spoken = true))
         })
     }
@@ -69,7 +73,7 @@ class SpeechPlayer(context: Context) {
             add(Clip(line, spoken = true))
         }
         val active = current
-        if (active != null && active.path == afterPlaying) {
+        if (active != null && active.path == afterPlaying && pending.firstOrNull()?.example != true) {
             pending.clear()
             pending.addAll(clips)
             request = listOf(active) + clips
@@ -84,16 +88,23 @@ class SpeechPlayer(context: Context) {
         if (clips == request && active?.path == first?.path) return
         if (active != null && first != null && active.path == first.path) {
             // Касание во время подсказки тоже засчитываем только в конце звука.
-            if (first.onHeard != null) current = first
+            if (first.onHeard != null || clips.getOrNull(1)?.example == true) current = first
+            val word = pending.firstOrNull()?.takeIf { it.example && it.onHeard != null }
             pending.clear()
             pending.addAll(clips.drop(1))
+            if (word != null && pending.firstOrNull()?.path == word.path) {
+                pending[0] = word
+            }
             request = clips
             return
         }
         if (active?.sample == true && first != null) {
             // Дослушиваем короткий образец. Из быстрых нажатий ждёт только последнее.
+            val word = pending.firstOrNull()?.takeIf { it.example }
             pending.clear()
-            pending.addAll(clips)
+            if (word != null) pending.addLast(word)
+            // Если ребёнок сам нажал на это слово, не произносим его дважды.
+            if (word?.path != first.path) pending.addAll(clips)
             request = clips
             return
         }

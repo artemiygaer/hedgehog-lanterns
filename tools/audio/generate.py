@@ -21,6 +21,7 @@ MODEL_SHA256 = "d7d361caf78b8480bcd65a0c367af665a2bf6f06c8507306e3781dc7c6ce781b
 # Ударения передаются в модель явно. Одно действие занимает одну короткую фразу.
 LINES = {
     "intro": "Косн+ись б+уквы. Сл+ушай и повтор+яй.",
+    "arrow": "А теп+ерь нажм+и на зел+ёную стр+елку.",
     "find_letter": "Посл+ушай. Где б+уква?",
     "find_sound": "Посл+ушай зв+уки. Выбер+и н+ужный г+алочкой.",
     "guide_letter": "Теп+ерь нажм+и на б+укву.",
@@ -39,6 +40,28 @@ LINES = {
     "found_mushroom": "В+от и гриб+очек! Смотр+и, как ск+ачет!",
     "invite_apple": "В+от +это д+а! Возьм+и +яблоко!",
     "found_apple": "+Яблоко на иг+олках! Нес+у дом+ой!",
+    "invite_firefly_2": "Ой, огон+ёк! Пойм+ай ег+о!",
+    "invite_firefly_3": "В+идишь светлячк+а? Косн+ись ег+о!",
+    "found_firefly_2": "Он танц+ует!",
+    "found_firefly_3": "Лет+и со мн+ой, друж+ок!",
+    "invite_leaf_2": "Лист+очек! Подбер+и ег+о!",
+    "invite_leaf_3": "Косн+ись листк+а. Полет+им!",
+    "found_leaf_2": "Как кр+ужится лист+ок!",
+    "found_leaf_3": "Шурш+ит на сп+инке!",
+    "invite_lantern_2": "Дав+ай зажж+ём фон+арик!",
+    "invite_lantern_3": "Нажм+и на фон+арик!",
+    "found_lantern_2": "Как светл+о!",
+    "found_lantern_3": "Теп+ерь в+идно троп+инку!",
+    "invite_mushroom_2": "Как+ой гриб+ок! Бер+ём?",
+    "invite_mushroom_3": "Полож+и гриб+ок мне на сп+инку!",
+    "found_mushroom_2": "Оп! Ус+елся!",
+    "found_mushroom_3": "Кр+епко держ+ись, гриб+ок!",
+    "invite_apple_2": "В+ижу +яблоко! Подбер+и ег+о!",
+    "invite_apple_3": "Косн+ись +яблока!",
+    "found_apple_2": "Как п+ахнет л+етом!",
+    "found_apple_3": "Угощ+у друз+ей!",
+    "lantern_2": "Ещё од+ин огон+ёк на троп+инке!",
+    "lantern_3": "Мы спр+авились! Фон+арик гор+ит!",
 }
 
 SPEAKER = 37  # ru_oksana во всех записях
@@ -110,7 +133,7 @@ def make_sound(key, render):
         high = signal.butter(2, 400, "highpass", fs=RATE, output="sos")
         x += (PRESENCE[key] - 1) * signal.sosfiltfilt(high, x)
         x *= min(1.0, 0.76 / np.max(np.abs(signal.resample_poly(x, 4, 1))))
-    if key in ("m", "n"):
+    if key == "n":
         return stretch(padded(x), [(78, 78), (132, 324), (180, 372)])
     return padded(x)
 
@@ -174,7 +197,37 @@ def synthesize_voice(path: Path) -> None:
     (OUTPUT / "alphabet.txt").write_text(catalog(), encoding="utf-8", newline="\n")
 
 
+# Время акцентов совпадает с полётом и приземлением находки.
+PICKUPS = {
+    "glide": ((0, 784), (.14, 988), (.29, 1175), (.46, 1568), (.65, 1319)),
+    "rustle": ((.05, 659), (.30, 523), (.57, 784)),
+    "light": ((0, 392), (.24, 587), (.55, 784), (.61, 988), (.66, 1175)),
+    "bounce": ((0, 294), (.39, 440), (.62, 587), (.79, 740)),
+    "roll": ((0, 523), (.12, 440), (.28, 392), (.56, 330), (.67, 659)),
+}
+
+
+def pickup_sound(name: str) -> np.ndarray:
+    t = np.arange(ms(1090)) / RATE
+    mix = np.zeros_like(t)
+    if name == "rustle":
+        noise = np.random.default_rng(42).standard_normal(len(t))
+        leaves = signal.sosfilt(signal.butter(2, (1200, 5400), "bandpass", fs=RATE, output="sos"), noise)
+        mix += .34 * leaves * (np.exp(-((t-.18)/.12)**2) + np.exp(-((t-.5)/.14)**2))
+    for offset, hz in PICKUPS[name]:
+        age = np.maximum(0, t-offset)
+        attack = np.sin(np.minimum(1, age/.009)*np.pi/2)**2
+        decay = {"light": 7, "bounce": 19, "roll": 15}.get(name, 12)
+        bend = {"bounce": -.28, "roll": .16}.get(name, 0)
+        phase = 2*np.pi*hz*(age + bend*.044*(1-np.exp(-age/.044)))
+        for ratio, gain in ((1, 1), (2.01, .18), (3.4, .08)):
+            mix += gain * attack * np.exp(-age*decay*ratio**.55)*np.sin(phase*ratio)
+    return padded(master(mix, .045, 38))
+
+
 def make_effects() -> None:
+    for name in PICKUPS:
+        save(f"fx_{name}", pickup_sound(name))
     arrangements = {
         "spark": ((0, 659.25, 16), (0.08, 880, 14), (0.16, 1046.5, 12)),
         "leaf": ((0, 392, 13), (0.11, 523.25, 12), (0.22, 659.25, 10)),

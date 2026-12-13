@@ -65,6 +65,16 @@ object RiverCourse {
     fun next(full: Boolean, done: (LessonCard) -> Boolean): Crossing? =
         route(full).firstOrNull { !done(it.card) }
 
+    // Сначала шесть дощечек до второго фонаря, затем четыре до берега.
+    fun distance(chapter: Crossing, completed: Int): Float {
+        val fraction = completed.coerceIn(0, chapter.steps.size).toFloat() / chapter.steps.size
+        return when (chapter) {
+            bridge -> fraction * 2f / 3
+            meadow -> (2f + fraction) / 3
+            else -> 0f
+        }
+    }
+
     fun sample(text: String): String =
         when (text) {
             "У" -> "letters/sound_u.wav"

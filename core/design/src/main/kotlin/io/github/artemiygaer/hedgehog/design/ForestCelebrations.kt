@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -20,6 +19,17 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+// Доли ширины кадра. Полёт и поза на иголках используют одну точку посадки.
+internal data class FindPose(val at: Offset, val size: Float, val degrees: Float)
+
+internal fun ForestFind.pose(turn: Float) = when (this) {
+    ForestFind.Mushroom -> FindPose(Offset(-.075f + turn * .17f, -.30f), .25f, -12f + turn * 16f)
+    ForestFind.Apple -> FindPose(Offset(-.26f + turn * .065f, -.255f - turn * .045f), .246f, -14f)
+    ForestFind.Leaf -> FindPose(Offset(-.35f + turn * .042f, -.125f - turn * .018f), .243f, -43f)
+    ForestFind.Lantern -> FindPose(Offset(.37f, .26f), .25f, 7f)
+    ForestFind.Firefly -> FindPose(Offset(-.48f, -.25f), .15f, 0f)
+}
 
 private val MintLight = Color(0xFFA8FFE4)
 private val PaleViolet = Color(0xFFE2C9FF)
@@ -37,6 +47,8 @@ internal fun DrawScope.drawCarriedFinds(
     frame: Size,
     facing: Float,
     finds: Int,
+    landing: ForestFind?,
+    phase: Float,
 ) {
     val width = frame.width
     val turn = when {
@@ -45,10 +57,12 @@ internal fun DrawScope.drawCarriedFinds(
         else -> 0f
     }
 
-    fun pinned(find: ForestFind, offset: Offset, scale: Float, tilt: Float) {
+    fun pinned(find: ForestFind) {
         if (!find.inCollection(finds)) return
-        val at = center + offset * width
-        val side = width * scale
+        val pose = find.pose(turn)
+        val spring = if (landing == find) sin(phase * TURN * 3f) * (1f-phase) * (1f-phase) else 0f
+        val at = center + pose.at * width - Offset(0f, .023f * width * spring)
+        val side = width * pose.size * (1f + .12f * spring)
         val contact = at + Offset(0.018f, 0.255f) * side
         val shadow = Size(side * 0.91f, side * 0.50f)
         drawOval(
@@ -56,7 +70,7 @@ internal fun DrawScope.drawCarriedFinds(
             contact - Offset(shadow.width / 2f, shadow.height * 0.43f),
             shadow,
         )
-        rotate(tilt, at) {
+        rotate(pose.degrees + spring * if (find == ForestFind.Leaf) 24f else 10f, at) {
             drawCharacter(art.getValue(find), at, Size(side, side))
         }
 
@@ -78,18 +92,20 @@ internal fun DrawScope.drawCarriedFinds(
         }
     }
 
-    pinned(ForestFind.Mushroom, Offset(-0.075f + turn * 0.17f, -0.30f), 0.25f, -12f + turn * 16f)
-    pinned(ForestFind.Apple, Offset(-0.26f + turn * 0.065f, -0.255f - turn * 0.045f), 0.246f, -14f)
-    pinned(ForestFind.Leaf, Offset(-0.35f + turn * 0.042f, -0.125f - turn * 0.018f), 0.243f, -43f)
+    pinned(ForestFind.Mushroom)
+    pinned(ForestFind.Apple)
+    pinned(ForestFind.Leaf)
     if (ForestFind.Lantern.inCollection(finds)) {
-        val lantern = center + Offset(width * 0.37f, width * 0.26f)
-        val radius = width * 0.14f
+        val pose = ForestFind.Lantern.pose(turn)
+        val lantern = center + pose.at * width
+        val flare = if (landing == ForestFind.Lantern) sin(phase * TURN * .5f) else 0f
+        val radius = width * (0.17f + .25f * flare)
         drawCircle(
             Brush.radialGradient(listOf(Color(0xCAFFC472), Color.Transparent), lantern, radius),
             radius, lantern,
         )
-        rotate(7f, lantern) {
-            drawCharacter(art.getValue(ForestFind.Lantern), lantern, Size(width * 0.25f, width * 0.25f))
+        rotate(pose.degrees + 12f * flare * sin(phase * TURN * 2f), lantern) {
+            drawCharacter(art.getValue(ForestFind.Lantern), lantern, Size(width * pose.size, width * pose.size))
         }
     }
 }
@@ -145,14 +161,20 @@ internal fun DrawScope.drawCelebration(
     }
     repeat(9) { index ->
         val angle = ((index + 0.4f) / 8.8f * PI).toFloat()
-        val radius = width * (0.56f + phase * 0.072f)
-        val p = insideStage(center + Offset(cos(angle) * radius, -sin(angle) * radius * 0.94f), width * 0.062f)
-        val length = width * (0.022f + index % 3 * 0.007f + energy * 0.008f)
-        val tint = (if (index % 3 == 0) Color.White else accent).copy(alpha = energy * 0.95f)
-        drawCircle(Color(0xFF103735).copy(alpha = energy * 0.61f), length * 1.9f, p)
-        drawCircle(tint.copy(alpha = energy * 0.27f), length * 1.75f, p)
-        drawLine(tint, p - Offset(length, 0f), p + Offset(length, 0f), length * 0.37f, StrokeCap.Round)
-        drawLine(tint, p - Offset(0f, length), p + Offset(0f, length), length * 0.37f, StrokeCap.Round)
+        val radius = width * (.49f + phase * .19f + index % 2 * .045f)
+        val p = insideStage(center + Offset(cos(angle) * radius, -sin(angle) * radius * .85f), width * .052f)
+        val shine = energy * (.66f + .34f * sin(TURN * phase * 2f + index * 1.8f))
+        val r = width * (.018f + .038f * shine)
+        val tint = if (index % 3 == 0) ForestColors.Amber else accent
+        drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=shine*.78f), Color.Transparent),p,r*2.35f),r*2.35f,p)
+        val star = Path().apply {
+            moveTo(p.x,p.y-r)
+            quadraticTo(p.x+.12f*r,p.y-.14f*r,p.x+.76f*r,p.y)
+            quadraticTo(p.x+.12f*r,p.y+.14f*r,p.x,p.y+r)
+            quadraticTo(p.x-.12f*r,p.y+.14f*r,p.x-.76f*r,p.y)
+            quadraticTo(p.x-.12f*r,p.y-.14f*r,p.x,p.y-r)
+        }
+        drawPath(star, Color(0xFFFFFDE1).copy(alpha=energy))
     }
 }
 

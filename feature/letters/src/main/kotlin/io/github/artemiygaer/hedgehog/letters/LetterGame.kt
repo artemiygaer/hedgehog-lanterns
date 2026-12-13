@@ -1,7 +1,7 @@
 package io.github.artemiygaer.hedgehog.letters
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,9 +40,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.design.DrawIcon
+import io.github.artemiygaer.hedgehog.design.FindReward
 import io.github.artemiygaer.hedgehog.design.ForestColors
-import io.github.artemiygaer.hedgehog.design.ForestFind
-import io.github.artemiygaer.hedgehog.design.ForestFindButton
 import io.github.artemiygaer.hedgehog.design.HedgehogGuide
 import io.github.artemiygaer.hedgehog.design.HedgehogReaction
 import io.github.artemiygaer.hedgehog.design.LanternButton
@@ -56,6 +55,7 @@ import kotlin.random.Random
 fun LetterGame(
     lesson: LetterLesson,
     startTask: Int,
+    practice: Boolean,
     speech: SpeechPlayer,
     effects: Boolean,
     saving: Boolean,
@@ -65,9 +65,10 @@ fun LetterGame(
     modifier: Modifier = Modifier,
 ) {
     var taskIndex by rememberSaveable(lesson.card.id) { mutableIntStateOf(startTask) }
-    var introIndex by rememberSaveable(lesson.card.id) {
-        mutableIntStateOf(if (startTask == 0) 0 else lesson.introduction.size)
-    }
+    var introIndex by
+        rememberSaveable(lesson.card.id) {
+            mutableIntStateOf(if (startTask == 0) 0 else lesson.introduction.size)
+        }
     val introduction = lesson.introduction.getOrNull(introIndex)
     val task = lesson.tasks.getOrNull(taskIndex)
     if (task == null) {
@@ -89,20 +90,36 @@ fun LetterGame(
     val activeClip by speech.playing.collectAsState()
     val screen = LocalConfiguration.current
     val compact = screen.screenHeightDp < 670 || screen.fontScale > 1.15f
-    val sceneHeight = when {
-        compact -> 94.dp
-        screen.screenHeightDp > 900 -> 212.dp
-        else -> 144.dp
-    }
+    val sceneHeight =
+        when {
+            compact -> 94.dp
+            screen.screenHeightDp > 900 -> 212.dp
+            else -> 144.dp
+        }
     val lessonNumber = LetterCourse.lessons.indexOf(lesson).coerceAtLeast(0)
     val reward = LetterRewards.forTask(lessonNumber, taskIndex)
+    val voiceSet = lessonNumber + if (practice) 1 else 0
     val previousFinds = LetterRewards.earnedForLesson(lessonNumber, taskIndex)
+
+    fun listen(letter: Letter, introduce: Boolean = false, onHeard: (() -> Unit)? = null) {
+        speech.playSample(
+            letter.soundClip,
+            before = LetterVoice.Intro.clip.takeIf { introduce && introIndex == 0 },
+            example = letter.wordClip,
+            after = LetterVoice.Arrow.clip.takeIf { introduce && introIndex == 0 },
+            onHeard = onHeard,
+        )
+    }
 
     fun repeat() {
         if (introduction != null) {
-            speech.playSample(introduction.exerciseClip, before = LetterVoice.Intro.clip)
+            listen(introduction, introduce = true)
         } else if (findLetter) {
-            speech.playSample(task.target.exerciseClip, before = LetterVoice.FindLetter.clip)
+            speech.playSample(
+                task.target.exerciseClip,
+                before = LetterVoice.FindLetter.clip,
+                example = task.target.wordClip,
+            )
         } else {
             speech.play(LetterVoice.FindSound.clip)
         }
@@ -110,16 +127,19 @@ fun LetterGame(
 
     fun askHedgehog() {
         when {
-            answered -> speech.playSample(task.target.soundClip)
+            answered -> listen(task.target)
             introduction != null -> repeat()
-            findLetter -> speech.playSample(task.target.exerciseClip, after = LetterVoice.GuideLetter.clip)
+            findLetter ->
+                speech.playSample(
+                    task.target.soundClip,
+                    example = task.target.wordClip,
+                    after = LetterVoice.GuideLetter.clip,
+                )
             else -> speech.play(LetterVoice.GuideSound.clip)
         }
     }
 
-    LaunchedEffect(introIndex, taskIndex) {
-        if (!answered) repeat()
-    }
+    LaunchedEffect(introIndex, taskIndex) { if (!answered) repeat() }
 
     fun choose(letter: Letter) {
         if (answered) return
@@ -127,7 +147,8 @@ fun LetterGame(
             onRecord(taskIndex, attempt.outcome())
             answered = true
             speech.celebrate(
-                reward.sound.clip.takeIf { effects }, reward.invitation.clip,
+                reward.sound.clip.takeIf { effects },
+                reward.invitation.forLesson(voiceSet),
                 afterPlaying = task.target.soundClip,
             )
         } else {
@@ -159,17 +180,28 @@ fun LetterGame(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LetterTile(introduction.glyph, Modifier.weight(1f), marker = LanternIcon.Sound) {
-                    speech.playSample(introduction.soundClip)
+                    listen(introduction)
                 }
                 HedgehogGuide(
-                    speaking, ::askHedgehog, Modifier.weight(1f).height(126.dp),
+                    speaking,
+                    ::askHedgehog,
+                    Modifier.weight(1f).height(126.dp),
                     actionLabel = "Ёжик, покажи звук",
                 )
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoundControl(LanternIcon.Sound, "Звук", { speech.playSample(introduction.soundClip) }, highlighted = true)
-                RoundControl(LanternIcon.Book, "Название буквы", { speech.playSample(introduction.nameClip) })
+                RoundControl(
+                    LanternIcon.Sound,
+                    "Звук",
+                    { listen(introduction) },
+                    highlighted = true,
+                )
+                RoundControl(
+                    LanternIcon.Book,
+                    "Название буквы",
+                    { speech.playSample(introduction.nameClip) },
+                )
             }
             Spacer(Modifier.height(22.dp))
             LanternButton(
@@ -184,31 +216,58 @@ fun LetterGame(
         }
 
         Text("Задание ${taskIndex + 1} из ${lesson.tasks.size}", color = ForestColors.Mint)
-        Row(
-            Modifier.padding(vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Row(Modifier.padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(lesson.tasks.size) { index ->
-                val color = when {
-                    index < taskIndex || index == taskIndex && answered -> ForestColors.Amber
-                    index == taskIndex -> ForestColors.Leaf
-                    else -> ForestColors.Moss
-                }
+                val color =
+                    when {
+                        index < taskIndex || index == taskIndex && answered -> ForestColors.Amber
+                        index == taskIndex -> ForestColors.Leaf
+                        else -> ForestColors.Moss
+                    }
                 Box(Modifier.size(8.dp).background(color, CircleShape))
             }
         }
+        if (answered) {
+            val last = taskIndex == lesson.tasks.lastIndex
+            FindReward(
+                find = reward.find,
+                glyph = task.target.glyph,
+                reaction = reward.reaction,
+                previousFinds = previousFinds,
+                speaking = speaking,
+                collected = collected,
+                height =
+                    when {
+                        compact -> 194.dp
+                        screen.screenHeightDp > 900 -> 334.dp
+                        else -> 252.dp
+                    },
+                onListen = ::askHedgehog,
+                onCollect = {
+                    if (!collected && answered) {
+                        collected = true
+                        speech.celebrate(
+                            reward.pickup.clip.takeIf { effects },
+                            reward.thanks.forLesson(voiceSet),
+                            afterPlaying = task.target.soundClip,
+                        )
+                    }
+                },
+                nextLabel = if (last) "Зажечь фонарик" else "Дальше",
+                nextEnabled = !saving,
+                onNext = {
+                    if (!saving && answered) {
+                        answered = false
+                        speech.stop()
+                        if (last) onFinished() else taskIndex++
+                    }
+                },
+            )
+            return@Column
+        }
         Text(prompt, style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(8.dp))
-        if (!compact || !answered) Text(instruction, textAlign = TextAlign.Center, color = ForestColors.Mint)
-        val reaction = when {
-            collected -> when (reward.find) {
-                ForestFind.Firefly -> HedgehogReaction.Wink
-                ForestFind.Apple -> HedgehogReaction.Apple
-                else -> HedgehogReaction.Wave
-            }
-            answered -> reward.reaction
-            else -> null
-        }
+        Text(instruction, textAlign = TextAlign.Center, color = ForestColors.Mint)
         Row(
             Modifier.fillMaxWidth().height(sceneHeight),
             horizontalArrangement = Arrangement.Center,
@@ -221,31 +280,29 @@ fun LetterGame(
                 speaking = speaking,
                 onTap = ::askHedgehog,
                 modifier = Modifier.weight(1f).height(sceneHeight),
-                reaction = reaction,
                 gesture = HedgehogReaction.Guide,
-                actionLabel = if (answered) "Ёжик, повтори звук" else "Ёжик, помоги с заданием",
-                finds = previousFinds or if (answered) reward.find.mask else 0,
+                actionLabel = "Ёжик, помоги с заданием",
+                finds = previousFinds,
                 event = taskIndex,
             )
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             choices.forEachIndexed { index, letter ->
-                val color = when {
-                    letter == task.target && (answered || showedHint) -> ForestColors.Amber
-                    index == 0 -> ForestColors.Mint
-                    index == 1 -> ForestColors.Peach
-                    else -> ForestColors.Berry
-                }
+                val color =
+                    when {
+                        letter == task.target && showedHint -> ForestColors.Amber
+                        index == 0 -> ForestColors.Mint
+                        index == 1 -> ForestColors.Peach
+                        else -> ForestColors.Berry
+                    }
                 if (findLetter) {
-                    val correct = answered && letter == task.target
                     LetterTile(
                         letter.glyph,
                         Modifier.weight(1f),
                         limit = 102.dp,
-                        highlighted = correct || showedHint && letter == task.target,
-                        marker = if (correct) LanternIcon.Check else null,
-                        onClick = if (!answered) ({ choose(letter) }) else null,
+                        highlighted = showedHint && letter == task.target,
+                        onClick = { choose(letter) },
                     )
                 } else {
                     val flag = 1 shl index
@@ -253,13 +310,11 @@ fun LetterGame(
                     SoundChoice(
                         index = index + 1,
                         heard = heard,
-                        playing = activeClip?.first == letter.exerciseClip,
-                        available = !answered,
-                        correct = answered && letter == task.target,
+                        playing =
+                            activeClip?.first == letter.soundClip ||
+                                activeClip?.first == letter.wordClip,
                         tint = color,
-                        onListen = {
-                            speech.playSample(letter.exerciseClip) { heardMask = heardMask or flag }
-                        },
+                        onListen = { listen(letter) { heardMask = heardMask or flag } },
                         onChoose = { choose(letter) },
                         modifier = Modifier.weight(1f),
                     )
@@ -269,51 +324,23 @@ fun LetterGame(
 
         Spacer(Modifier.height(12.dp))
         when {
-            answered -> {
-                Text("Получилось!", color = ForestColors.Amber, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(9.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ForestFindButton(
-                        find = reward.find,
-                        collected = collected,
-                        onCollect = {
-                            if (!collected) {
-                                collected = true
-                                speech.celebrate(
-                                    LetterEffect.Found.clip.takeIf { effects }, reward.thanks.clip,
-                                    afterPlaying = task.target.soundClip,
-                                )
-                            }
-                        },
-                    )
-                    LanternButton(
-                        if (taskIndex + 1 == lesson.tasks.size) "Зажечь фонарик" else "Дальше",
-                        onClick = {
-                            if (!saving && answered) {
-                                answered = false
-                                speech.stop()
-                                if (taskIndex + 1 == lesson.tasks.size) onFinished() else taskIndex++
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = !saving,
-                        trailing = LanternIcon.Play,
-                    )
-                }
-            }
             showedHint -> {
                 DrawIcon(LanternIcon.Hint, ForestColors.Amber)
-                Text("Попробуй выделенный вариант", textAlign = TextAlign.Center, color = ForestColors.Amber)
+                Text(
+                    "Попробуй выделенный вариант",
+                    textAlign = TextAlign.Center,
+                    color = ForestColors.Amber,
+                )
             }
             else -> {
                 TextButton(
                     onClick = {
                         showedHint = true
-                        speech.playSample(task.target.exerciseClip, before = LetterVoice.Hint.clip)
+                        speech.playSample(
+                            task.target.soundClip,
+                            before = LetterVoice.Hint.clip,
+                            example = task.target.wordClip,
+                        )
                     },
                     modifier = Modifier.heightIn(min = 52.dp),
                 ) {
@@ -331,8 +358,6 @@ private fun SoundChoice(
     index: Int,
     heard: Boolean,
     playing: Boolean,
-    available: Boolean,
-    correct: Boolean,
     tint: androidx.compose.ui.graphics.Color,
     onListen: () -> Unit,
     onChoose: () -> Unit,
@@ -341,33 +366,41 @@ private fun SoundChoice(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Surface(
             onClick = onListen,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
-                .semantics { contentDescription = "Послушать звук $index" },
+            modifier =
+                Modifier.fillMaxWidth().heightIn(min = 72.dp).semantics {
+                    contentDescription = "Послушать звук $index"
+                },
             color = tint,
             border = if (playing) BorderStroke(4.dp, ForestColors.Amber) else null,
             shape = RoundedCornerShape(20.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 DrawIcon(LanternIcon.Sound, ForestColors.Ink)
-                if (heard) DrawIcon(LanternIcon.Check, ForestColors.Ink,
-                    Modifier.align(Alignment.TopEnd).padding(7.dp).size(16.dp))
+                if (heard)
+                    DrawIcon(
+                        LanternIcon.Check,
+                        ForestColors.Ink,
+                        Modifier.align(Alignment.TopEnd).padding(7.dp).size(16.dp),
+                    )
             }
         }
         Surface(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .clickable(
-                    enabled = available && heard,
-                    indication = null,
-                    interactionSource = null,
-                    role = Role.Button,
-                    onClick = onChoose,
-                )
-                .semantics { contentDescription = "Выбрать звук $index" },
-            color = if (correct || heard && available) ForestColors.Amber else ForestColors.Pine,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .clickable(
+                        enabled = heard,
+                        indication = null,
+                        interactionSource = null,
+                        role = Role.Button,
+                        onClick = onChoose,
+                    )
+                    .semantics { contentDescription = "Выбрать звук $index" },
+            color = if (heard) ForestColors.Amber else ForestColors.Pine,
             shape = RoundedCornerShape(18.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                val color = if (correct || heard && available) ForestColors.Ink else ForestColors.Leaf.copy(alpha = 0.55f)
+                val color = if (heard) ForestColors.Ink else ForestColors.Leaf.copy(alpha = 0.55f)
                 DrawIcon(LanternIcon.Check, color)
             }
         }

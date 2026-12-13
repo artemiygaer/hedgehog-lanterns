@@ -38,7 +38,7 @@ fun RiverMenu(
     ) {
         RiverHeader(onBack, ::repeat)
         RiverScene(
-            if (next == null) 1f else 0f,
+            if (next == null) 1f else RiverCourse.distance(next, count(next.card)),
             speaking,
             ::repeat,
             Modifier.fillMaxWidth().height(132.dp),

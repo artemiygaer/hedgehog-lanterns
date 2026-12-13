@@ -56,6 +56,19 @@ class RiverCourseTest {
     }
 
     @Test
+    fun eachFinishedStepLightsOnePlankAndTheRouteHasThreeLanterns() {
+        assertEquals(0f, course.distance(course.start, 6))
+        val progress =
+            listOf(course.bridge, course.meadow).flatMap { ch ->
+                (1..ch.steps.size).map { course.distance(ch, it) }
+            }
+        assertTrue(progress.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(course.distance(course.meadow, 0), progress[5])
+        assertEquals(listOf(0, 0, 1, 1, 1, 2, 2, 2, 2, 3), progress.map { (it * 3).toInt() })
+        assertEquals(1f, progress.last())
+    }
+
+    @Test
     fun allReadingsAndExamplesExist() {
         val letters = File("../letters/src/main/assets/letters/alphabet.txt").readLines()
         assertEquals(alphabet, letters.joinToString("") { it.substringBefore('|') })

@@ -15,6 +15,7 @@ enum class Letter(val glyph: String, val id: String) {
     T("Т", "t");
 
     val soundClip: String get() = "letters/sound_$id.wav"
+    val wordClip: String get() = "letters/word_$id.wav"
     val nameClip: String get() = "letters/name_$id.wav"
     val exerciseClip: String get() = when (this) {
         A, O, U -> soundClip

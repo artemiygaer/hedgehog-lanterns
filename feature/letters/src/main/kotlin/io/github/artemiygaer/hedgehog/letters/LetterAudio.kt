@@ -2,6 +2,7 @@ package io.github.artemiygaer.hedgehog.letters
 
 enum class LetterVoice(private val id: String) {
     Intro("intro"),
+    Arrow("arrow"),
     FindLetter("find_letter"),
     FindSound("find_sound"),
     GuideLetter("guide_letter"),
@@ -22,6 +23,13 @@ enum class LetterVoice(private val id: String) {
     FoundApple("found_apple");
 
     val clip: String get() = "letters/voice_$id.wav"
+
+    fun forLesson(index: Int): String = when {
+        this != Lantern && !id.startsWith("invite_") && !id.startsWith("found_") -> clip
+        index % 3 == 0 -> clip
+        index % 3 == 1 -> "letters/voice_${id}_2.wav"
+        else -> "letters/voice_${id}_3.wav"
+    }
 }
 
 enum class LetterEffect(private val id: String) {
@@ -29,6 +37,11 @@ enum class LetterEffect(private val id: String) {
     Leaf("leaf"),
     Lantern("lantern"),
     Found("found"),
+    Glide("glide"),
+    Rustle("rustle"),
+    Light("light"),
+    Bounce("bounce"),
+    Roll("roll"),
     Mushroom("mushroom"),
     Apple("apple");
 

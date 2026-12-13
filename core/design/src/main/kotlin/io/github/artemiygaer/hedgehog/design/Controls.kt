@@ -54,6 +54,10 @@ fun LanternButton(
     trailing: LanternIcon? = null,
     secondary: Boolean = false,
 ) {
+    if (trailing == LanternIcon.Play && !secondary) {
+        ForwardButton(label, onClick, modifier, enabled)
+        return
+    }
     Button(
         onClick = onClick,
         enabled = enabled,

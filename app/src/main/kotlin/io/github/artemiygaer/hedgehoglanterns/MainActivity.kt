@@ -165,7 +165,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     val letters = remember {
                         context.assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
                             .associate { it.glyph to RiverLetter(it.sample, it.name,
-                                "letters/word_${it.id}.wav", it.word) }
+                                  it.wordClip, it.word) }
                     }
                     RiverGame(
                         chapter, if (practice != null) 0 else current[chapter.id].completedTasks,
@@ -207,7 +207,10 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                 )
                 reward != null -> {
                     fun celebrate() {
-                        speech.celebrate(LetterEffect.Lantern.clip.takeIf { current.effects }, LetterVoice.Lantern.clip)
+                        speech.celebrate(
+                            LetterEffect.Lantern.clip.takeIf { current.effects },
+                            LetterVoice.Lantern.forLesson(cards.indexOf(reward)),
+                        )
                     }
                     LaunchedEffect(reward.id) {
                         celebrate()
@@ -216,6 +219,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                 }
                 lesson != null -> LetterGame(
                     lesson = lesson,
+                    practice = practice != null,
                     startTask = if (practice != null) 0 else current[lesson.card.id].completedTasks,
                     speech = speech,
                     effects = current.effects,

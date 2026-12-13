@@ -9,7 +9,7 @@ import numpy as np
 from scipy import signal
 
 from alphabet import ALPHABET, COURSE_CONSONANTS, SIGNS, catalog, reading_lines
-from generate import LINES, OUTPUT, PHONEMES, RATE
+from generate import LINES, OUTPUT, PHONEMES, PICKUPS, RATE
 from river import GUIDES, LINES as RIVER_LINES, OUTPUT as RIVER_OUTPUT
 
 
@@ -44,7 +44,7 @@ def main() -> None:
     if (OUTPUT / "alphabet.txt").read_text(encoding="utf-8") != catalog():
         raise ValueError("Обновите каталог азбуки")
     groups = {"sound": PHONEMES, "voice": LINES, "cue": COURSE_CONSONANTS,
-              "fx": ("spark", "leaf", "lantern", "found", "mushroom", "apple")}
+              "fx": ("spark", "leaf", "lantern", "found", "mushroom", "apple", *PICKUPS)}
     expected = {f"{group}_{key}.wav" for group, keys in groups.items() for key in keys}
     expected.update(f"{name}.wav" for name, _ in reading_lines())
     difference = expected ^ {file.name for file in OUTPUT.glob("*.wav")}

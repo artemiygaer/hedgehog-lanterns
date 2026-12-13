@@ -47,10 +47,11 @@ data class AlphabetCard(
     val sign = glyph == "Ъ" || glyph == "Ь"
     val sample = if (sign) "letters/sign_$id.wav" else "letters/sound_$id.wav"
     val name = "letters/name_$id.wav"
+    val wordClip = "letters/word_$id.wav"
     val examples = buildList {
         add(reading to "letters/read_$id.wav")
         if (soft.isNotEmpty()) add(soft to "letters/soft_$id.wav")
-        add(word to "letters/word_$id.wav")
+        add(word to wordClip)
     }
 }
 
@@ -98,7 +99,7 @@ fun AlphabetScreen(speech: SpeechPlayer, onBack: () -> Unit, modifier: Modifier 
     }
     Dialog(onDismissRequest = ::close) {
         LaunchedEffect(card.id) {
-            speech.playSample(card.sample, example = if (card.sign) null else card.examples.first().second)
+            speech.playSample(card.sample, example = card.wordClip)
         }
         Surface(color = ForestColors.Pine, shape = RoundedCornerShape(28.dp)) {
             Column(
@@ -114,7 +115,9 @@ fun AlphabetScreen(speech: SpeechPlayer, onBack: () -> Unit, modifier: Modifier 
                         Text("Название", Modifier.padding(start = 8.dp), color = ForestColors.Mint)
                     }
                 }
-                LetterTile(card.glyph, marker = LanternIcon.Sound) { speech.playSample(card.sample) }
+                LetterTile(card.glyph, marker = LanternIcon.Sound) {
+                    speech.playSample(card.sample, example = card.wordClip)
+                }
                 val caption = when {
                     card.sign -> "Своего звука нет"
                     card.glyph in listOf("Е", "Ё", "Ю", "Я") -> "В начале слова и после согласной"

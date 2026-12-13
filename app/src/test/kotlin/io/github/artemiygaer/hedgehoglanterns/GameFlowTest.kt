@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.blending.RiverCourse
+import io.github.artemiygaer.hedgehog.design.ForestFind
 import io.github.artemiygaer.hedgehog.letters.*
 import java.io.File
 import java.time.Duration
@@ -44,13 +45,16 @@ class GameFlowTest {
     private fun tap(text: String) {
         waitFor(hasText(text) and isEnabled())
         val control = ui.onNodeWithText(text).assertIsDisplayed()
+        if (text == "Дальше") control.assertHeightIsAtLeast(64.dp).assertWidthIsAtLeast(170.dp)
         val rect = control.getUnclippedBoundsInRoot()
         val root = ui.onRoot().getUnclippedBoundsInRoot()
         Assert.assertTrue(
             "Кнопка «$text» выходит за экран: $rect / $root",
             rect.bottom <= root.bottom && rect.top >= root.top,
         )
-        control.performClick()
+        if (text == "Дальше") {
+            control.performTouchInput { click(percentOffset(.8f, .5f)) }
+        } else control.performClick()
         ui.waitForIdle()
     }
 
@@ -78,6 +82,24 @@ class GameFlowTest {
 
     @Test fun allLettersThenIndependentReading() = play(true)
 
+    // Вручную продвигаем часы Compose, чтобы видеть движение, а не только финальный кадр.
+    private fun captureReward(name: String) {
+        ui.mainClock.autoAdvance = false
+        try {
+            if (System.getenv("BABY_READER_PREVIEW") == "1") {
+                for (i in 0..44) {
+                    ui.mainClock.advanceTimeBy(48)
+                    capture("$name-${i.toString().padStart(2, '0')}")
+                }
+            } else {
+                ui.mainClock.advanceTimeBy(480)
+                capture(name)
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
     @Test @Config(qualifiers = "w800dp-h1280dp-mdpi") fun shorterPathOnTablet() = play(false)
 
     private fun play(full: Boolean) {
@@ -95,7 +117,10 @@ class GameFlowTest {
                 tap("О")
                 ui.onNodeWithText("Получилось!").assertDoesNotExist()
             }
-            tap(c.toString())
+            if (full && c == 'М') {
+                ui.onNodeWithText("М").performClick()
+                captureReward("phone-celebrate")
+            } else tap(c.toString())
             if (c == 'А' || c == 'Л') {
                 icon("Назад").performClick()
                 tap("Продолжить путь")
@@ -119,13 +144,16 @@ class GameFlowTest {
                     if (i == 1) icon("Выбрать $k 1").assertIsNotEnabled()
                 }
                 if (s == "МУ") capture("$device-compare")
-                icon("Выбрать $k 1").assertIsEnabled().performClick()
-                ui.waitForIdle()
-                if (ui.onAllNodesWithText("Получилось!").fetchSemanticsNodes().isEmpty()) {
-                    icon("Выбрать $k 2").performClick()
+                for (pos in 1..2) {
+                    icon("Выбрать $k $pos").assertIsEnabled().performClick()
+                    if (full && s == "МУ") captureReward("phone-step")
+                    ui.waitForIdle()
+                    if (ui.onAllNodesWithText("Получилось!").fetchSemanticsNodes().isNotEmpty())
+                        break
                 }
             }
             finishSound()
+            if (s == "МУ") capture("$device-first-light")
             tap("Дальше")
         }
         for (w in RiverCourse.words) {
@@ -143,6 +171,15 @@ class GameFlowTest {
                 icon("Рисунок $w").assertIsSelected()
             }
             icon("Рисунок $w").assertIsDisplayed().performClick()
+            if (full)
+                captureReward(
+                    "phone-" +
+                        when (w) {
+                            "МАК" -> "poppy"
+                            "СОК" -> "juice"
+                            else -> "fish"
+                        }
+                )
             tap(if (w == "СОМ") "Зажечь фонарики" else "Дальше")
         }
         capture("$device-done")
@@ -200,6 +237,19 @@ class GameFlowTest {
                             break
                     }
                 }
+                if (num == 0) {
+                    val find = ForestFind.entries[i]
+                    val scene = "bonus-" + find.name.lowercase()
+                    capture("$scene-ready")
+                    icon(find.action).assertIsEnabled().assertHeightIsAtLeast(60.dp).performClick()
+                    captureReward(scene)
+                    icon(
+                            if (find == ForestFind.Lantern) "Маленький фонарик горит"
+                            else "Находка у ёжика"
+                        )
+                        .assertIsNotEnabled()
+                    capture("$scene-done")
+                }
                 if (num == 0 && i == 0) {
                     icon("На карту").performClick()
                     tap("Продолжить")
@@ -213,6 +263,37 @@ class GameFlowTest {
         ui.onNodeWithText("6 из 6 фонариков").assertExists()
         tap("Играть ещё")
         ui.onNodeWithText("Знакомимся").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingTwoSoundsKeepsEachWordAndOnlyThenCountsAsHeard() {
+        finishSound()
+        val p = ui.runOnIdle { SpeechPlayer(ui.activity) }
+        val completed = mutableListOf<String>()
+        fun play(id: String) =
+            p.playSample("letters/sound_$id.wav", example = "letters/word_$id.wav") {
+                completed.add(id)
+            }
+        fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+        ui.runOnIdle {
+            play("m")
+            p.playSample("letters/sound_m.wav", example = "letters/word_m.wav")
+            play("a")
+            play("n")
+        }
+        advance(190)
+        Assert.assertEquals("letters/word_m.wav", p.playing.value?.first)
+        Assert.assertTrue(completed.isEmpty())
+        advance(150)
+        Assert.assertEquals("letters/sound_n.wav", p.playing.value?.first)
+        Assert.assertEquals(listOf("m"), completed)
+        advance(150)
+        Assert.assertEquals("letters/word_n.wav", p.playing.value?.first)
+        p.interrupt()
+        Assert.assertEquals(listOf("m"), completed)
+        p.retry()
+        finishSound()
+        Assert.assertEquals(listOf("m", "n"), completed)
     }
 
     @Test

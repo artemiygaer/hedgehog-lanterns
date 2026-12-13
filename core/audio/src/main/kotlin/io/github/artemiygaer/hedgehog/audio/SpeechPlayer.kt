@@ -11,7 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Последовательное офлайн-воспроизведение с защитой от повторного запуска того же клипа. */
 class SpeechPlayer(context: Context) {
-    private data class Clip(val path: String, val spoken: Boolean)
+    private data class Clip(
+        val path: String,
+        val spoken: Boolean,
+        val sample: Boolean = false,
+        val onHeard: (() -> Unit)? = null,
+    )
 
     private val assets = context.assets
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -22,13 +27,18 @@ class SpeechPlayer(context: Context) {
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener { change ->
-            if (change < 0 && hasFocus) stop()
+            if (change < 0 && hasFocus) interrupt()
         }
         .build()
 
     private val pending = ArrayDeque<Clip>()
     private val talking = MutableStateFlow(false)
     val speaking = talking.asStateFlow()
+    private val activeClip = MutableStateFlow<Pair<String, Int>?>(null)
+    val playing = activeClip.asStateFlow()
+    private val interrupted = MutableStateFlow(false)
+    val needsRetry = interrupted.asStateFlow()
+    private var retryClips = emptyList<Clip>()
     private var player: MediaPlayer? = null
     private var current: Clip? = null
     private var request = emptyList<Clip>()
@@ -36,6 +46,21 @@ class SpeechPlayer(context: Context) {
 
     fun play(vararg clips: String) {
         start(clips.map { Clip(it, spoken = true) })
+    }
+
+    fun playSample(
+        path: String,
+        before: String? = null,
+        after: String? = null,
+        example: String? = null,
+        onHeard: (() -> Unit)? = null,
+    ) {
+        start(buildList {
+            if (before != null) add(Clip(before, spoken = true))
+            add(Clip(path, spoken = true, sample = true, onHeard = onHeard))
+            if (example != null) add(Clip(example, spoken = true, sample = true))
+            if (after != null) add(Clip(after, spoken = true))
+        })
     }
 
     fun celebrate(effect: String?, line: String, afterPlaying: String? = null) {
@@ -54,27 +79,54 @@ class SpeechPlayer(context: Context) {
     }
 
     private fun start(clips: List<Clip>) {
-        if (clips == request) return
-        if (current != null && clips.firstOrNull() == current) {
+        val active = current
+        val first = clips.firstOrNull()
+        if (clips == request && active?.path == first?.path) return
+        if (active != null && first != null && active.path == first.path) {
+            // Касание во время подсказки тоже засчитываем только в конце звука.
+            if (first.onHeard != null) current = first
             pending.clear()
             pending.addAll(clips.drop(1))
             request = clips
             return
         }
+        if (active?.sample == true && first != null) {
+            // Дослушиваем короткий образец. Из быстрых нажатий ждёт только последнее.
+            pending.clear()
+            pending.addAll(clips)
+            request = clips
+            return
+        }
         stop()
         if (clips.isEmpty()) return
-        if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-        hasFocus = true
         request = clips
         pending.addAll(clips)
+        if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            interrupt()
+            return
+        }
+        hasFocus = true
         startNext()
     }
 
+    fun interrupt() {
+        if (request.isEmpty()) return
+        val remaining = listOfNotNull(current) + pending
+        stop()
+        retryClips = remaining
+        interrupted.value = remaining.isNotEmpty()
+    }
+
+    fun retry() = start(retryClips)
+
     fun stop() {
+        interrupted.value = false
+        retryClips = emptyList()
         pending.clear()
         request = emptyList()
         current = null
         talking.value = false
+        activeClip.value = null
         player?.release()
         player = null
         if (hasFocus) {
@@ -100,11 +152,16 @@ class SpeechPlayer(context: Context) {
             }
             next.setOnPreparedListener {
                 if (player === it) {
-                    it.start()
-                    talking.value = clip.spoken
+                    try {
+                        it.start()
+                        activeClip.value = clip.path to it.duration
+                        talking.value = clip.spoken
+                    } catch (_: IllegalStateException) {
+                        interrupt()
+                    }
                 }
             }
-            next.setOnCompletionListener { finishCurrent(it) }
+            next.setOnCompletionListener { finishCurrent(it, completed = true) }
             next.setOnErrorListener { failed, _, _ ->
                 finishCurrent(failed)
                 true
@@ -117,11 +174,19 @@ class SpeechPlayer(context: Context) {
         }
     }
 
-    private fun finishCurrent(finished: MediaPlayer) {
+    private fun finishCurrent(finished: MediaPlayer, completed: Boolean = false) {
         if (player !== finished) return
+        if (!completed) {
+            interrupt()
+            return
+        }
+        val onHeard = current?.onHeard
         player = null
+        current = null
         talking.value = false
+        activeClip.value = null
         finished.release()
         startNext()
+        onHeard?.invoke()
     }
 }

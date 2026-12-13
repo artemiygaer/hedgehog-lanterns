@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HedgehogLanterns"
-include(":app", ":core:learning", ":core:audio", ":core:design", ":feature:letters")
+include(":app", ":core:learning", ":core:audio", ":core:design", ":feature:letters", ":feature:blending")

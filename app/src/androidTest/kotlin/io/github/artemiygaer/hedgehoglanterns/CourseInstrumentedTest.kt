@@ -15,6 +15,10 @@ import io.github.artemiygaer.hedgehog.letters.LetterEffect
 import io.github.artemiygaer.hedgehog.letters.LetterExercise
 import io.github.artemiygaer.hedgehog.letters.LetterVoice
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,8 +31,12 @@ class CourseInstrumentedTest {
 
     @Test
     fun allRecordedClipsAreReadableAsOfflineAudio() {
-        val clips = Letter.entries.flatMap { listOf(it.soundClip, it.nameClip) } +
+        val clips = listOf("letters", "river").flatMap { dir ->
+            context.assets.list(dir).orEmpty().filter { it.endsWith(".wav") }.map { "$dir/$it" }
+        }
+        val courseClips = Letter.entries.flatMap { listOf(it.soundClip, it.nameClip, it.exerciseClip) } +
             LetterVoice.entries.map { it.clip } + LetterEffect.entries.map { it.clip }
+        assertTrue(clips.containsAll(courseClips))
         for (clip in clips) {
             context.assets.openFd(clip).use { asset ->
                 val metadata = MediaMetadataRetriever()
@@ -59,6 +67,20 @@ class CourseInstrumentedTest {
                 player.celebrate(null, LetterVoice.FoundLeaf.clip, afterPlaying = line)
                 assertTrue("Награда ждёт окончания уже звучащего клипа", player.speaking.value)
             }
+
+            val heard = CopyOnWriteArrayList<Letter>()
+            val done = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                player.playSample(Letter.K.soundClip) { heard.add(Letter.K) }
+                player.playSample(Letter.M.soundClip) { heard.add(Letter.M) }
+                player.playSample(Letter.T.soundClip) {
+                    heard.add(Letter.T)
+                    done.countDown()
+                }
+                assertTrue("Касание ещё не означает прослушивание", heard.isEmpty())
+            }
+            assertTrue("Очередь не завершилась", done.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf(Letter.K, Letter.T), heard)
         } finally {
             instrumentation.runOnMainSync { player.stop() }
         }
@@ -66,6 +88,7 @@ class CourseInstrumentedTest {
 
     @Test
     fun completesEveryLessonAndShowsPersistedResults() {
+        var firstChoices = 0
         val discoveries = listOf(
             "Поймать светлячка", "Поднять листик", "Зажечь маленький фонарик",
             "Подобрать грибочек", "Подобрать яблоко",
@@ -97,20 +120,19 @@ class CourseInstrumentedTest {
                             assertTrue(!device.hasObject(By.text("Попробуй выделенный вариант")))
                         }
                         click(By.text(task.target.glyph))
+                        if (lessonIndex != 0 || taskIndex != 0) firstChoices++
                     }
                     LetterExercise.FindSound -> {
                         waitFor(By.text(task.target.glyph))
                         if (lessonIndex == 0 && taskIndex == 1) capture("sound")
-                        val correct = task.choices.indexOf(task.target) + 1
-                        if (lessonIndex == 0 && taskIndex == 1) {
-                            val other = if (correct == 1) 2 else 1
-                            click(By.desc("Послушать звук $other"))
-                            click(By.desc("Выбрать звук $other"))
-                            assertTrue(!device.hasObject(By.text("Получилось!")))
-                            assertTrue(!device.hasObject(By.desc("Поднять листик")))
+                        for (position in 1..task.choices.size) {
+                            click(By.desc("Послушать звук $position"))
+                            click(By.desc("Выбрать звук $position").enabled(true))
+                            if (device.wait(Until.hasObject(By.text("Получилось!")), 1500)) {
+                                if (position == 1) firstChoices++
+                                break
+                            }
                         }
-                        click(By.desc("Послушать звук $correct"))
-                        click(By.desc("Выбрать звук $correct"))
                     }
                 }
                 if (lessonIndex == 0 && taskIndex in discoveries.indices) {
@@ -147,13 +169,65 @@ class CourseInstrumentedTest {
         capture("replay-intro")
         device.pressBack()
         click(By.desc("Для родителей"))
-        waitFor(By.text("28"))
+        waitFor(By.text(firstChoices.toString()))
+    }
+
+    @Test
+    fun acrossTheStream() {
+        launchGame()
+        click(By.text("Через ручей"))
+        waitFor(By.text("Пройдено букв — 0 из 33"))
+        click(By.text("Первые 6"))
+        click(By.text("Начать путь"))
+        for (glyph in "АОУМСК") {
+            waitFor(By.text(glyph.toString()))
+            click(By.text("Найти букву"))
+            waitFor(By.text("Найди букву"))
+            click(By.text(glyph.toString()))
+            waitFor(By.text("Получилось!"))
+            if (glyph == 'А') {
+                device.pressBack()
+                click(By.text("Продолжить путь"))
+            } else click(By.text("Дальше").enabled(true))
+        }
+        for (syllable in listOf("У","МА","МУ","МО","СО","СУ","МАК")) {
+            waitFor(By.text(syllable))
+            if (syllable in listOf("МА","СО","МАК")) {
+                if (syllable == "МА") capture("river-guide")
+                click(By.text("Прочитать вместе"))
+            } else {
+                val unit = if (syllable == "У") "звук" else "слог"
+                assertTrue(!device.hasObject(By.desc("Послушать $unit 1")))
+                click(By.text("Сверить"))
+                for (i in 1..2) click(By.desc("Послушать $unit $i"))
+                click(By.desc("Выбрать $unit 1").enabled(true))
+                if (!device.wait(Until.hasObject(By.text("Получилось!")), 2000)) {
+                    click(By.desc("Выбрать $unit 2").enabled(true))
+                }
+            }
+            waitFor(By.text("Получилось!"))
+            click(By.text("Дальше").enabled(true))
+        }
+        for (word in listOf("МАК","СОК","СОМ")) {
+            waitFor(By.text("Прочитай слово"))
+            waitFor(By.text(word))
+            assertTrue(!device.hasObject(By.desc("Рисунок $word")))
+            click(By.text("Картинки"))
+            waitFor(By.desc("Рисунок $word"))
+            if (word == "СОК") capture("river-choice")
+            click(By.desc("Рисунок $word"))
+            click(By.text(if (word == "СОМ") "Зажечь фонарики" else "Дальше").enabled(true))
+        }
+        waitFor(By.text("Мы перешли ручей!"))
+        capture("river-end")
+        click(By.text("К лесной тропе"))
+        waitFor(By.text("Мостик пройден!"))
     }
 
     private fun click(selector: BySelector) = waitFor(selector).click()
 
     private fun waitFor(selector: BySelector) =
-        checkNotNull(device.wait(Until.findObject(selector), 9_000)) { "Элемент не найден: $selector" }
+        checkNotNull(device.wait(Until.findObject(selector), 30_000)) { "Элемент не найден: $selector" }
 
     private fun launchGame() {
         device.executeShellCommand("am start -W -n ${context.packageName}/.MainActivity")

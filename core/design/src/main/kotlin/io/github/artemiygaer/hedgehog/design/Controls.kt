@@ -52,6 +52,7 @@ fun LanternButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     trailing: LanternIcon? = null,
+    secondary: Boolean = false,
 ) {
     Button(
         onClick = onClick,
@@ -59,7 +60,7 @@ fun LanternButton(
         modifier = modifier.fillMaxWidth().heightIn(min = 60.dp),
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = ForestColors.Amber,
+            containerColor = if (secondary) ForestColors.Mint else ForestColors.Amber,
             contentColor = ForestColors.Ink,
         ),
     ) {

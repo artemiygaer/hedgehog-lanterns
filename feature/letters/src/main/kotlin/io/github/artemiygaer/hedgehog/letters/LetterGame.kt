@@ -1,6 +1,7 @@
 package io.github.artemiygaer.hedgehog.letters
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,7 +50,7 @@ import io.github.artemiygaer.hedgehog.design.LanternIcon
 import io.github.artemiygaer.hedgehog.design.LetterTile
 import io.github.artemiygaer.hedgehog.design.RoundControl
 import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
-import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 @Composable
 fun LetterGame(
@@ -57,7 +58,8 @@ fun LetterGame(
     startTask: Int,
     speech: SpeechPlayer,
     effects: Boolean,
-    onRecord: suspend (Int, AnswerOutcome) -> Unit,
+    saving: Boolean,
+    onRecord: (Int, AnswerOutcome) -> Unit,
     onBack: () -> Unit,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -80,19 +82,27 @@ fun LetterGame(
     var answered by rememberSaveable(taskIndex) { mutableStateOf(false) }
     var collected by rememberSaveable(taskIndex) { mutableStateOf(false) }
     var heardMask by rememberSaveable(taskIndex) { mutableIntStateOf(0) }
-    var committing by remember(taskIndex) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val seed = rememberSaveable(taskIndex) { Random.nextInt() }
+    val choices = remember(task, seed) { task.choices.shuffled(Random(seed)) }
     val attempt = Attempt(mistakes, showedHint)
     val speaking by speech.speaking.collectAsState()
+    val activeClip by speech.playing.collectAsState()
+    val screen = LocalConfiguration.current
+    val compact = screen.screenHeightDp < 670 || screen.fontScale > 1.15f
+    val sceneHeight = when {
+        compact -> 94.dp
+        screen.screenHeightDp > 900 -> 212.dp
+        else -> 144.dp
+    }
     val lessonNumber = LetterCourse.lessons.indexOf(lesson).coerceAtLeast(0)
     val reward = LetterRewards.forTask(lessonNumber, taskIndex)
     val previousFinds = LetterRewards.earnedForLesson(lessonNumber, taskIndex)
 
     fun repeat() {
         if (introduction != null) {
-            speech.play(LetterVoice.Intro.clip, introduction.soundClip)
+            speech.playSample(introduction.exerciseClip, before = LetterVoice.Intro.clip)
         } else if (findLetter) {
-            speech.play(LetterVoice.FindLetter.clip, task.target.soundClip)
+            speech.playSample(task.target.exerciseClip, before = LetterVoice.FindLetter.clip)
         } else {
             speech.play(LetterVoice.FindSound.clip)
         }
@@ -100,9 +110,9 @@ fun LetterGame(
 
     fun askHedgehog() {
         when {
-            answered -> speech.play(task.target.soundClip)
+            answered -> speech.playSample(task.target.soundClip)
             introduction != null -> repeat()
-            findLetter -> speech.play(task.target.soundClip, LetterVoice.GuideLetter.clip)
+            findLetter -> speech.playSample(task.target.exerciseClip, after = LetterVoice.GuideLetter.clip)
             else -> speech.play(LetterVoice.GuideSound.clip)
         }
     }
@@ -114,6 +124,7 @@ fun LetterGame(
     fun choose(letter: Letter) {
         if (answered) return
         if (letter == task.target) {
+            onRecord(taskIndex, attempt.outcome())
             answered = true
             speech.celebrate(
                 reward.sound.clip.takeIf { effects }, reward.invitation.clip,
@@ -125,7 +136,7 @@ fun LetterGame(
     }
 
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +149,7 @@ fun LetterGame(
             )
             RoundControl(LanternIcon.Sound, "Повторить задание", { repeat() }, highlighted = true)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(if (compact) 6.dp else 18.dp))
         if (introduction != null) {
             Text("Знакомимся", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))
@@ -148,7 +159,7 @@ fun LetterGame(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LetterTile(introduction.glyph, Modifier.weight(1f), marker = LanternIcon.Sound) {
-                    speech.play(introduction.soundClip)
+                    speech.playSample(introduction.soundClip)
                 }
                 HedgehogGuide(
                     speaking, ::askHedgehog, Modifier.weight(1f).height(126.dp),
@@ -157,13 +168,16 @@ fun LetterGame(
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoundControl(LanternIcon.Sound, "Звук", { speech.play(introduction.soundClip) }, highlighted = true)
-                RoundControl(LanternIcon.Book, "Название буквы", { speech.play(introduction.nameClip) })
+                RoundControl(LanternIcon.Sound, "Звук", { speech.playSample(introduction.soundClip) }, highlighted = true)
+                RoundControl(LanternIcon.Book, "Название буквы", { speech.playSample(introduction.nameClip) })
             }
             Spacer(Modifier.height(22.dp))
             LanternButton(
                 if (introIndex + 1 == lesson.introduction.size) "Играть" else "Дальше",
-                { introIndex++ },
+                {
+                    speech.stop()
+                    introIndex++
+                },
                 trailing = LanternIcon.Play,
             )
             return@Column
@@ -185,7 +199,7 @@ fun LetterGame(
         }
         Text(prompt, style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(8.dp))
-        Text(instruction, textAlign = TextAlign.Center, color = ForestColors.Mint)
+        if (!compact || !answered) Text(instruction, textAlign = TextAlign.Center, color = ForestColors.Mint)
         val reaction = when {
             collected -> when (reward.find) {
                 ForestFind.Firefly -> HedgehogReaction.Wink
@@ -196,7 +210,7 @@ fun LetterGame(
             else -> null
         }
         Row(
-            Modifier.fillMaxWidth().height(144.dp),
+            Modifier.fillMaxWidth().height(sceneHeight),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -206,7 +220,7 @@ fun LetterGame(
             HedgehogGuide(
                 speaking = speaking,
                 onTap = ::askHedgehog,
-                modifier = Modifier.weight(1f).height(144.dp),
+                modifier = Modifier.weight(1f).height(sceneHeight),
                 reaction = reaction,
                 gesture = HedgehogReaction.Guide,
                 actionLabel = if (answered) "Ёжик, повтори звук" else "Ёжик, помоги с заданием",
@@ -216,7 +230,7 @@ fun LetterGame(
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            task.choices.forEachIndexed { index, letter ->
+            choices.forEachIndexed { index, letter ->
                 val color = when {
                     letter == task.target && (answered || showedHint) -> ForestColors.Amber
                     index == 0 -> ForestColors.Mint
@@ -239,12 +253,12 @@ fun LetterGame(
                     SoundChoice(
                         index = index + 1,
                         heard = heard,
+                        playing = activeClip?.first == letter.exerciseClip,
                         available = !answered,
                         correct = answered && letter == task.target,
                         tint = color,
                         onListen = {
-                            heardMask = heardMask or flag
-                            speech.play(letter.soundClip)
+                            speech.playSample(letter.exerciseClip) { heardMask = heardMask or flag }
                         },
                         onChoose = { choose(letter) },
                         modifier = Modifier.weight(1f),
@@ -279,17 +293,14 @@ fun LetterGame(
                     LanternButton(
                         if (taskIndex + 1 == lesson.tasks.size) "Зажечь фонарик" else "Дальше",
                         onClick = {
-                            if (!committing) {
-                                committing = true
+                            if (!saving && answered) {
+                                answered = false
                                 speech.stop()
-                                scope.launch {
-                                    onRecord(taskIndex, attempt.outcome())
-                                    if (taskIndex + 1 == lesson.tasks.size) onFinished() else taskIndex++
-                                }
+                                if (taskIndex + 1 == lesson.tasks.size) onFinished() else taskIndex++
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        enabled = !committing,
+                        enabled = !saving,
                         trailing = LanternIcon.Play,
                     )
                 }
@@ -302,7 +313,7 @@ fun LetterGame(
                 TextButton(
                     onClick = {
                         showedHint = true
-                        speech.play(LetterVoice.Hint.clip, task.target.soundClip)
+                        speech.playSample(task.target.exerciseClip, before = LetterVoice.Hint.clip)
                     },
                     modifier = Modifier.heightIn(min = 52.dp),
                 ) {
@@ -311,7 +322,7 @@ fun LetterGame(
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 16.dp))
     }
 }
 
@@ -319,6 +330,7 @@ fun LetterGame(
 private fun SoundChoice(
     index: Int,
     heard: Boolean,
+    playing: Boolean,
     available: Boolean,
     correct: Boolean,
     tint: androidx.compose.ui.graphics.Color,
@@ -332,9 +344,14 @@ private fun SoundChoice(
             modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
                 .semantics { contentDescription = "Послушать звук $index" },
             color = tint,
+            border = if (playing) BorderStroke(4.dp, ForestColors.Amber) else null,
             shape = RoundedCornerShape(20.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) { DrawIcon(LanternIcon.Sound, ForestColors.Ink) }
+            Box(contentAlignment = Alignment.Center) {
+                DrawIcon(LanternIcon.Sound, ForestColors.Ink)
+                if (heard) DrawIcon(LanternIcon.Check, ForestColors.Ink,
+                    Modifier.align(Alignment.TopEnd).padding(7.dp).size(16.dp))
+            }
         }
         Surface(
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -42,13 +43,16 @@ import io.github.artemiygaer.hedgehog.design.LanternIcon
 import io.github.artemiygaer.hedgehog.design.LetterTile
 import io.github.artemiygaer.hedgehog.design.RoundControl
 import io.github.artemiygaer.hedgehog.learning.LessonCard
+import io.github.artemiygaer.hedgehog.blending.RiverCourse
 
 @Composable
 internal fun CourseMap(
     lessons: List<LessonCard>,
     progress: CourseProgress,
     onOpen: (LessonCard) -> Unit,
+    onRiver: () -> Unit,
     onSettings: () -> Unit,
+    onAlphabet: () -> Unit,
     onListen: () -> Unit,
     onHedgehog: () -> Unit,
     speaking: Boolean,
@@ -62,7 +66,7 @@ internal fun CourseMap(
         modifier.verticalScroll(rememberScrollState()).padding(start = 19.dp, end = 19.dp, bottom = 22.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LanternArt(lit = true, animate = false, Modifier.size(58.dp))
+            LanternArt(lit = unlockedCount > 0, animate = false, Modifier.size(58.dp))
             Text(
                 "$unlockedCount из ${lessons.size} фонариков",
                 color = ForestColors.Cream,
@@ -75,6 +79,38 @@ internal fun CourseMap(
         Spacer(Modifier.height(9.dp))
         Hero(speaking, onHedgehog, finds)
         Spacer(Modifier.height(14.dp))
+        val route = RiverCourse.route(progress.fullRoute)
+        val passed = route.sumOf { progress[it.id].completedTasks }
+        val total = route.sumOf { it.steps.size }
+        Surface(onClick = onRiver, shape = RoundedCornerShape(22.dp),color = ForestColors.Amber) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LanternArt(passed == total, false, Modifier.size(44.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Через ручей",style = MaterialTheme.typography.titleMedium,color = ForestColors.Ink)
+                    Text(when (passed) {
+                        0 -> "Буквы, слоги и слова"
+                        total -> "Мостик пройден!"
+                        else -> "Пройдено $passed из $total"
+                    },style = MaterialTheme.typography.bodyMedium,color = ForestColors.Ink)
+                }
+                DrawIcon(LanternIcon.Play, ForestColors.Ink)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Лесная тропа", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = ForestColors.Cream)
+            Surface(onClick = onAlphabet, color = ForestColors.Mint, shape = RoundedCornerShape(16.dp)) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DrawIcon(LanternIcon.Book, ForestColors.Ink)
+                    Text("Азбука", Modifier.padding(start = 7.dp), color = ForestColors.Ink, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         LanternButton(
             when {
                 firstOpen < 0 -> "Играть ещё"
@@ -83,9 +119,8 @@ internal fun CourseMap(
             },
             { onOpen(next) },
             trailing = LanternIcon.Play,
+            secondary = true,
         )
-        Spacer(Modifier.height(22.dp))
-        Text("Лесная тропа", style = MaterialTheme.typography.titleMedium, color = ForestColors.Cream)
         Spacer(Modifier.height(10.dp))
         for ((index, lesson) in lessons.withIndex()) {
             val complete = progress[lesson.id].isComplete(lesson.taskCount)
@@ -111,7 +146,7 @@ private fun Hero(speaking: Boolean, onHedgehog: () -> Unit, finds: Int) {
                 color = ForestColors.Cream,
             )
             Spacer(Modifier.height(11.dp))
-            Text("Буквы и звуки", style = MaterialTheme.typography.bodyMedium, color = ForestColors.Mint)
+            Text("Первые слова", style = MaterialTheme.typography.bodyMedium, color = ForestColors.Mint)
         }
         HedgehogGuide(
             speaking, onHedgehog,
@@ -148,7 +183,7 @@ private fun LessonTile(
             .semantics { contentDescription = "${lesson.title}. $status" },
     ) {
         Row(Modifier.padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LanternArt(complete || current, animate = false, Modifier.size(60.dp))
+            LanternArt(complete, animate = false, Modifier.size(60.dp))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(lesson.title, fontWeight = FontWeight.Bold, color = ForestColors.Cream)
                 val glyphs = lesson.letters.split("  ")
@@ -179,16 +214,17 @@ internal fun RewardScreen(
     modifier: Modifier = Modifier,
     finds: Int = 0,
 ) {
+    val compact = LocalConfiguration.current.screenHeightDp < 670
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth()) { RoundControl(LanternIcon.Back, "На карту", onBack) }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(if (compact) 6.dp else 22.dp))
         LanternArt(
             true,
             animate = true,
-            Modifier.size(192.dp)
+            Modifier.size(if (compact) 128.dp else 192.dp)
                 .semantics { contentDescription = "Послушать фонарик" }
                 .clickable(role = Role.Button, onClick = onCelebrate),
         )
@@ -196,7 +232,7 @@ internal fun RewardScreen(
         Spacer(Modifier.height(7.dp))
         Text(lesson.title, color = ForestColors.Mint, textAlign = TextAlign.Center)
         HedgehogGuide(
-            speaking, onCelebrate, Modifier.fillMaxWidth().height(152.dp),
+            speaking, onCelebrate, Modifier.fillMaxWidth().height(if (compact) 112.dp else 152.dp),
             reaction = HedgehogReaction.Hop,
             actionLabel = "Порадоваться с ёжиком",
             finds = finds,
@@ -234,11 +270,30 @@ internal fun ParentScreen(
                 )
             }
         }
-        Text("Практика", style = MaterialTheme.typography.titleMedium)
+        Text("Лесная тропа · первый раз", style = MaterialTheme.typography.titleMedium)
         SettingsPanel {
             Stat("С первой попытки", stats.sumOf { it.independent })
             Stat("После повторной попытки", stats.sumOf { it.retried })
             Stat("С подсказкой", stats.sumOf { it.guided })
+        }
+        val repeats = lessons.mapNotNull { progress.practice[it.id] }
+        if (repeats.any { it.completedTasks > 0 }) {
+            Text("Последний повтор каждого занятия",style = MaterialTheme.typography.titleMedium)
+            SettingsPanel {
+                Stat("С первой попытки",repeats.sumOf { it.independent })
+                Stat("После повтора или с помощью",repeats.sumOf { it.retried + it.guided })
+            }
+        }
+        Text("Через ручей",style = MaterialTheme.typography.titleMedium)
+        Text("Дайте ребёнку прочитать до того, как откроете картинки или включите голос. Игра учитывает выбор, речь ребёнка не записывает.")
+        SettingsPanel {
+            RiverCourse.chapters.forEach { chapter ->
+                val first = progress[chapter.id]
+                val practice = progress.practice.getValue(chapter.id)
+                Text(chapter.title, fontWeight = FontWeight.Bold)
+                Text("Пройдено ${first.completedTasks} из ${chapter.steps.size} · сразу выбрано ${first.independent}")
+                if (practice.completedTasks > 0) Text("Повтор · сразу выбрано ${practice.independent} из ${practice.completedTasks}")
+            }
         }
         Text(
             "Результаты сохраняются на этом устройстве.",

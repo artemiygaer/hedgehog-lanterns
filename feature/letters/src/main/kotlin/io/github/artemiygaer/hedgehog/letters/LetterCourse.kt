@@ -16,6 +16,10 @@ enum class Letter(val glyph: String, val id: String) {
 
     val soundClip: String get() = "letters/sound_$id.wav"
     val nameClip: String get() = "letters/name_$id.wav"
+    val exerciseClip: String get() = when (this) {
+        A, O, U -> soundClip
+        else -> "letters/cue_$id.wav"
+    }
 }
 
 enum class LetterExercise {

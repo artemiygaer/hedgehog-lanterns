@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
-"""Подготавливает русские реплики, названия букв и лесные эффекты."""
+"""Подготавливает фонемы, русские реплики, названия букв и лесные эффекты."""
 
 import argparse
 import hashlib
-import math
 from pathlib import Path
 import wave
 
 import numpy as np
 from scipy import signal
 
+from alphabet import COURSE_CONSONANTS, catalog, reading_lines
+from prepare_phonemes import PHONEMES, PRESENCE, RELEASES
+
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "feature/letters/src/main/assets/letters"
-RATE = 24000
+RATE = 48000
 MODEL_SHA256 = "d7d361caf78b8480bcd65a0c367af665a2bf6f06c8507306e3781dc7c6ce781b"
 
 # Ударения передаются в модель явно. Одно действие занимает одну короткую фразу.
 LINES = {
-    "intro": "Косн+ись б+уквы. Сл+ышишь зв+ук?",
-    "find_letter": "Лов+и зв+ук! Где ег+о б+уква?",
-    "find_sound": "Посл+ушай вари+анты. Выбер+и зв+ук г+алочкой.",
+    "intro": "Косн+ись б+уквы. Сл+ушай и повтор+яй.",
+    "find_letter": "Посл+ушай. Где б+уква?",
+    "find_sound": "Посл+ушай зв+уки. Выбер+и н+ужный г+алочкой.",
     "guide_letter": "Теп+ерь нажм+и на б+укву.",
-    "guide_sound": "Снач+ала нажм+и дин+амик. Пот+ом г+алочку под н+ужным зв+уком.",
-    "hint": "Посмотр+и на ж+ёлтую к+арточку.",
+    "guide_sound": "Нажм+и на дин+амик. Пот+ом на г+алочку под н+им.",
+    "hint": "Посмотр+и, чт+о подсв+ечено.",
     "welcome": "Прив+ет! Я +ёжик. Пойд+ём зажиг+ать фон+арики?",
     "greeting": "Прив+ет! Я тут! Позов+и мен+я, +если н+ужна подск+азка.",
     "lantern": "Ур+а! Мы зажгл+и фон+арик!",
@@ -34,55 +36,94 @@ LINES = {
     "found_leaf": "Л+истик на иг+олках! Щек+отно!",
     "found_lantern": "Свет+и, фон+арик!",
     "invite_mushroom": "Зд+орово! Подбер+и гриб+очек!",
-    "found_mushroom": "Гриб+очек со мн+ой! Смотр+и, как ск+ачет!",
-    "invite_apple": "Вот +это д+а! Возьм+и +яблоко!",
-    "found_apple": "+Яблоко на иг+олках! Вот так нош+у!",
-}
-NAMES = {
-    "a": "+А.", "o": "+О.", "u": "+У.", "m": "+Эм.", "s": "+Эс.",
-    "n": "+Эн.", "l": "+Эль.", "r": "+Эр.", "k": "К+а.", "t": "Т+э.",
+    "found_mushroom": "В+от и гриб+очек! Смотр+и, как ск+ачет!",
+    "invite_apple": "В+от +это д+а! Возьм+и +яблоко!",
+    "found_apple": "+Яблоко на иг+олках! Нес+у дом+ой!",
 }
 
-
-def resample(samples: np.ndarray, sample_rate: int) -> np.ndarray:
-    factor = math.gcd(RATE, sample_rate)
-    if sample_rate == RATE:
-        return samples.astype(np.float64)
-    return signal.resample_poly(samples, RATE // factor, sample_rate // factor)
+SPEAKER = 37  # ru_oksana во всех записях
 
 
-def active_audio(samples: np.ndarray) -> np.ndarray:
-    # При тихих согласных сохраняем края реплики и убираем только длинную тишину.
-    peak = float(np.max(np.abs(samples)))
-    if peak < 0.001:
-        raise ValueError("Фонограмма слишком тихая")
-    audible = np.flatnonzero(np.abs(samples) > max(0.0004, peak * 0.014))
-    margin = RATE // 120
-    return samples[max(0, audible[0] - margin):audible[-1] + margin + 1]
+def ms(value: int) -> int:
+    return round(RATE * value / 1000)
 
 
-def save(name: str, samples: np.ndarray, level: float, ceiling: float = 0.86) -> None:
-    active = active_audio(samples).copy()
-    frame = RATE // 120
-    energy = [float(np.sqrt(np.mean(chunk * chunk))) for chunk in
-              (active[i:i + frame] for i in range(0, len(active), frame))]
-    rms = max(float(np.quantile(energy, 0.78)), 0.001)
-    peak = float(np.max(np.abs(active)))
-    active *= min(level / rms, ceiling / peak)
-    fade = min(RATE // 330, len(active) // 8)
-    ramp = np.linspace(0.0, 1.0, fade)
-    active[:fade] *= ramp
-    active[-fade:] *= ramp[::-1]
-    # Небольшие поля нужны для мгновенного повтора и смены клипов на Android.
-    active = np.pad(active, (RATE // 50, RATE // 14))
-    pcm = np.rint(active * 32767).astype("<i2")
-    with wave.open(str(OUTPUT / f"{name}.wav"), "wb") as file:
+def master(samples: np.ndarray, level: float, fade: int = 8) -> np.ndarray:
+    # Нормализация по громким участкам без тишины. Проверяем пики с 4-кратной
+    # передискретизацией и оставляем запас без нелинейного ограничения.
+    x = samples.astype(np.float64)
+    if not np.isfinite(x).all() or np.max(np.abs(x)) < 0.0001:
+        raise ValueError("Нет корректного сигнала")
+    x = signal.sosfiltfilt(signal.butter(2, 65, "highpass", fs=RATE, output="sos"), x)
+    for edge, length in ((x, fade), (x[::-1], fade)):
+        count = min(ms(length), len(x) // 4)
+        edge[:count] *= np.sin(np.linspace(0, np.pi / 2, count)) ** 2
+
+    block = ms(20)
+    frames = x[:len(x) // block * block].reshape(-1, block)
+    energy = np.sqrt(np.mean(frames ** 2, axis=1))
+    rms = np.quantile(energy[energy > energy.max() * 0.04], 0.75)
+    peak = np.max(np.abs(signal.resample_poly(x, 4, 1)))
+    x *= min(level / rms, 0.76 / peak)
+    return x
+
+
+def padded(x: np.ndarray) -> np.ndarray:
+    # Поля защищают атаку согласной и дают паузу перед следующим клипом.
+    return np.pad(x, (ms(50), ms(95)))
+
+
+def stretch(x, points):
+    """WSOLA. Растягиваем согласный без повтора атаки и изменения высоты голоса."""
+    src, dst = np.array([(0, 0), *points], dtype=int).T
+    hop = ms(12)
+    fade = np.sin(np.linspace(0, np.pi / 2, hop)) ** 2
+    tail = ms(dst[-1])
+    assert tail % hop == 0 and ms(src[-1]) + 2 * hop < len(x)
+    y = np.zeros(len(x) + tail - ms(src[-1]))
+    y[:hop] = x[:hop]
+    for i in range(0, tail, hop):
+        p = round(np.interp(i, dst * ms(1), src * ms(1)))
+        delta = min(ms(7), p) if p != i else 0
+        windows = np.lib.stride_tricks.sliding_window_view(x[p-delta:p+delta+hop], hop)
+        match = np.einsum("ij,j->i", windows, y[i:i+hop]) / np.sqrt(np.einsum("ij,ij->i", windows, windows) + 1e-9)
+        j = p - delta + match.argmax()
+        y[i:i+hop] += (x[j:j+hop] - y[i:i+hop]) * fade
+        y[i+hop:i+2*hop] = x[j+hop:j+2*hop]
+    y[tail:] = x[ms(src[-1]):]
+    return y
+
+def make_sound(key, render):
+    line, start, end, level, fade = PHONEMES[key]
+    take = render(line)
+    if end is not None and ms(end) > len(take):
+        raise ValueError(f"Изменилась длительность дубля {key}")
+    part = take[ms(start):ms(end) if end is not None else None]
+    x = master(part, level, fade)
+    if key in RELEASES:
+        source, offset, position, gain = RELEASES[key]
+        tail = master(render(source)[ms(offset):ms(offset + 116)], 0.064, 5)
+        i = ms(position)
+        x = np.pad(x, (0, i + len(tail) - len(x)))
+        x[i:] += tail * gain
+    if key in PRESENCE:
+        high = signal.butter(2, 400, "highpass", fs=RATE, output="sos")
+        x += (PRESENCE[key] - 1) * signal.sosfiltfilt(high, x)
+        x *= min(1.0, 0.76 / np.max(np.abs(signal.resample_poly(x, 4, 1))))
+    if key in ("m", "n"):
+        return stretch(padded(x), [(78, 78), (132, 324), (180, 372)])
+    return padded(x)
+
+
+def save(name: str, x: np.ndarray, output: Path = OUTPUT) -> None:
+    pcm = np.rint(x * 32767).astype("<i2")
+    with wave.open(str(output / f"{name}.wav"), "wb") as file:
         file.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
         file.writeframes(pcm.tobytes())
     print(f"{name}: {len(pcm) / RATE:.2f} с")
 
 
-def synthesize_voice(path: Path) -> None:
+def voice_renderer(path: Path):
     import torch
 
     with path.open("rb") as model_file:
@@ -90,25 +131,47 @@ def synthesize_voice(path: Path) -> None:
             raise ValueError("Файл Silero не совпадает с версией из документации")
 
     torch.set_num_threads(3)
-    torch.manual_seed(12)
     model = torch.jit.load(str(path), map_location="cpu").eval()
     # Алфавит и индексы взяты из официального примера v5_cis_base_jit.
     symbols = "|||!'+,-.:;?hабвгдежзийклмнопрстуфхцчшщъыьэюяёєіїјўґғҕҗҙқҝҡңҥҫүұҳҷҹһӑӗәӝӟӣӥӧөӯӱӳӵӏ—… "
     alphabet = {character: index for index, character in enumerate(symbols)}
-    character_voice = torch.tensor([44])  # ru_vika
-    teaching_voice = torch.tensor([22])  # ru_alexandr
 
-    def render(line: str, speaker, rate: int = 48000) -> np.ndarray:
-        ids = torch.tensor([[2, *(alphabet[character] for character in line.lower()), 1]])
+    def render(line: str) -> np.ndarray:
+        # Каждый дубль воспроизводим независимо от порядка записей в каталоге.
+        torch.manual_seed(12)
+        ids = torch.tensor([[2, *(alphabet[c] for c in line.lower()), 1]])
         with torch.inference_mode():
-            samples = model(ids, speaker).reshape(-1).cpu().numpy()
-            return resample(samples, rate)
+            x = model(ids, torch.tensor([SPEAKER])).reshape(-1).cpu().numpy()
+        peak = np.max(np.abs(x))
+        if not np.isfinite(peak) or peak < 0.0001:
+            raise ValueError(f"Ошибка синтеза: {line}")
+        audible = np.flatnonzero(np.abs(x) > peak * 0.0075)
+        return x[max(0, audible[0] - ms(29)):audible[-1] + ms(65)]
+
+    return render
+
+
+def synthesize_voice(path: Path) -> None:
+    render = voice_renderer(path)
+    sounds = {}
+    for key in PHONEMES:
+        sounds[key] = make_sound(key, render)
+        save(f"sound_{key}", sounds[key])
+
+    for name, line in reading_lines():
+        take = render(line)
+        # Убираем выдох после конечного [л] в паре с разделительным знаком.
+        if name in ("read_hard", "word_hard"):
+            take = take[:ms(436 if name == "read_hard" else 595)]
+        clip = padded(master(take, 0.14, 26 if name in ("read_hard", "word_hard") else 14))
+        save(name, clip)
+        key = name.removeprefix("read_")
+        if key in COURSE_CONSONANTS:
+            save(f"cue_{key}", np.concatenate((sounds[key], np.zeros(ms(65)), clip)))
 
     for key, line in LINES.items():
-        save(f"voice_{key}", render(line, character_voice, rate=49920), 0.15)
-    for key, line in NAMES.items():
-        samples = render(line, teaching_voice)
-        save(f"name_{key}", samples, 0.15)
+        save(f"voice_{key}", padded(master(render(line), 0.14, 12)))
+    (OUTPUT / "alphabet.txt").write_text(catalog(), encoding="utf-8", newline="\n")
 
 
 def make_effects() -> None:
@@ -120,14 +183,17 @@ def make_effects() -> None:
         "mushroom": ((0, 329.63, 24), (0.11, 523.25, 16), (0.24, 698.46, 11)),
         "apple": ((0, 523.25, 16), (0.08, 698.46, 21), (0.16, 587.33, 17), (0.26, 880, 14)),
     }
-    time = np.arange(round(RATE * 0.55)) / RATE
     for name, notes in arrangements.items():
+        time = np.arange(round(RATE * (notes[-1][0] + 0.31))) / RATE
         samples = np.zeros_like(time)
         for offset, hz, decay in notes:
             age = np.maximum(0, time - offset)
-            envelope = np.minimum(1, age * 160) * np.exp(-age * decay)
-            samples += envelope * (np.sin(2 * np.pi * hz * age) + 0.12 * np.sin(4 * np.pi * hz * age))
-        save(f"fx_{name}", samples, 0.075, 0.48)
+            attack = np.sin(np.minimum(1, age / 0.016) * np.pi / 2) ** 2
+            # Мягкий деревянный перезвон с более короткими обертонами.
+            for partial, gain in ((1.0, 1.0), (2.0, 0.14), (3.0, 0.035)):
+                envelope = attack * np.exp(-age * decay * partial ** 0.6)
+                samples += gain * envelope * np.sin(2 * np.pi * partial * hz * age)
+        save(f"fx_{name}", padded(master(samples, 0.05, 18)))
 
 
 if __name__ == "__main__":

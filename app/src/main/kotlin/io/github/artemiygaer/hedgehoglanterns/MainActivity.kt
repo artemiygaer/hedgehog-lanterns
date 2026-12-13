@@ -14,12 +14,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,14 +32,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
+import io.github.artemiygaer.hedgehog.blending.*
+import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
+import io.github.artemiygaer.hedgehog.learning.LessonCard
+import io.github.artemiygaer.hedgehog.letters.readAlphabet
 import io.github.artemiygaer.hedgehog.design.ForestBackdrop
 import io.github.artemiygaer.hedgehog.design.LanternTheme
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
+import io.github.artemiygaer.hedgehog.letters.AlphabetScreen
 import io.github.artemiygaer.hedgehog.letters.LetterGame
 import io.github.artemiygaer.hedgehog.letters.LetterRewards
 import io.github.artemiygaer.hedgehog.letters.LetterEffect
 import io.github.artemiygaer.hedgehog.letters.LetterVoice
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -48,12 +58,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         speech = SpeechPlayer(this)
-        val progress = LocalProgress(applicationContext, LetterCourse.lessons.map { it.card })
+        val progress = LocalProgress(applicationContext,
+            LetterCourse.lessons.map { it.card } + RiverCourse.chapters.map { it.card })
         setContent { LanternTheme { Game(prog = progress, speech = speech) } }
     }
 
     override fun onStop() {
-        speech.stop()
+        speech.interrupt()
         super.onStop()
     }
 }
@@ -66,38 +77,121 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
     var lessonId by rememberSaveable { mutableStateOf<String?>(null) }
     var rewardId by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var isPractice by rememberSaveable { mutableStateOf(false) }
+    var alphabet by rememberSaveable { mutableStateOf(false) }
+    var practice by rememberSaveable { mutableStateOf<String?>(null) }
+    var river by rememberSaveable { mutableStateOf(false) }
+    var full by rememberSaveable { mutableStateOf(true) }
+    var pending by rememberSaveable { mutableStateOf<Int?>(null) }
+    var leaving by rememberSaveable { mutableStateOf(false) }
+    var playThrough by rememberSaveable { mutableStateOf(false) }
+    var outcome by rememberSaveable { mutableStateOf(AnswerOutcome.Independent) }
+    var saveFailed by remember { mutableStateOf(false) }
+    val audioFailed by speech.needsRetry.collectAsState()
+    val readFailed by prog.readFailed.collectAsState()
     var welcomed by rememberSaveable { mutableStateOf(false) }
     val course = remember { LetterCourse.lessons }
     val cards = remember { course.map { it.card } }
     val scope = rememberCoroutineScope()
 
     fun map() {
+        if (pending != null) return
         speech.stop()
         lessonId = null
         rewardId = null
         settings = false
+        alphabet = false
+        river = false
     }
 
-    BackHandler(enabled = lessonId != null || rewardId != null || settings) { map() }
+    fun back() {
+        if (pending != null) {
+            leaving = true
+            return
+        }
+        if (river && lessonId != null) {
+            speech.stop()
+            lessonId = null
+        } else map()
+    }
+    fun record(index: Int, result: AnswerOutcome) {
+        if (pending != null) return
+        outcome = result
+        pending = index
+    }
+    BackHandler(enabled = lessonId != null || rewardId != null || settings || alphabet || river) { back() }
     val current = progress
     Box(Modifier.fillMaxSize()) {
         ForestBackdrop(Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().safeDrawingPadding(),
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = Alignment.Center,
         ) {
             val body = Modifier.widthIn(max = 540.dp).fillMaxWidth()
             if (current == null) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
+                if (readFailed) Text("Загружаем сохранённую игру…") else CircularProgressIndicator()
                 return@Box
             }
+            fun done(card: LessonCard) = current[card.id].isComplete(card.taskCount)
+            fun open(card: LessonCard) {
+                speech.stop()
+                practice = if (done(card)) UUID.randomUUID().toString() else null
+                lessonId = card.id
+            }
             val lesson = course.firstOrNull { it.card.id == lessonId }
+            val chapter = RiverCourse.chapters.firstOrNull { it.id == lessonId }
+            val card = lesson?.card ?: chapter?.card
+            val saving = pending != null
+            LaunchedEffect(pending, saveFailed) {
+                val index = pending ?: return@LaunchedEffect
+                if (card != null && !saveFailed) {
+                    try {
+                        prog.record(card, index, outcome, practice)
+                        pending = null
+                        if (leaving) {
+                            leaving = false
+                            back()
+                        }
+                    } catch (_: IOException) {
+                        saveFailed = true
+                    }
+                }
+            }
             val reward = cards.firstOrNull { it.id == rewardId }
             val finds = cards.foldIndexed(0) { index, carried, card ->
                 carried or LetterRewards.earnedForLesson(index, current[card.id].completedTasks)
             }
             when {
+                chapter != null -> key(chapter.id) {
+                    val letters = remember {
+                        context.assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
+                            .associate { it.glyph to RiverLetter(it.sample, it.name,
+                                "letters/word_${it.id}.wav", it.word) }
+                    }
+                    RiverGame(
+                        chapter, if (practice != null) 0 else current[chapter.id].completedTasks,
+                        letters, speech, current.effects, saving, ::record, ::back, onNext = {
+                            val route = RiverCourse.route(full)
+                            val next = route.getOrNull(route.indexOf(chapter) + 1)
+                            when {
+                                next == null -> map()
+                                practice != null && !playThrough -> back()
+                                else -> open(next.card)
+                            }
+                        }, modifier = body,
+                    )
+                }
+                river -> RiverMenu(full, { all ->
+                    full = all
+                    scope.launch {
+                        try { prog.setFullRoute(all) } catch (_: IOException) {
+                            Toast.makeText(context, "Не удалось запомнить маршрут", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }, { current[it.id].completedTasks }, speech, ::back, { selected, continuous ->
+                    playThrough = continuous
+                    open(selected.card)
+                }, body)
+                alphabet -> AlphabetScreen(speech, onBack = { map() }, modifier = body)
                 settings -> ParentScreen(
                     cards, current, onBack = { map() },
                     onEffects = { enabled ->
@@ -122,19 +216,12 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                 }
                 lesson != null -> LetterGame(
                     lesson = lesson,
-                    startTask = if (isPractice) 0 else current[lesson.card.id].completedTasks,
+                    startTask = if (practice != null) 0 else current[lesson.card.id].completedTasks,
                     speech = speech,
                     effects = current.effects,
-                    onRecord = { index, outcome ->
-                        if (!isPractice) {
-                            try {
-                                prog.record(lesson.card, index, outcome)
-                            } catch (_: IOException) {
-                                Toast.makeText(context, "Прогресс не удалось сохранить", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                    onBack = { map() },
+                    saving = saving,
+                    onRecord = ::record,
+                    onBack = ::back,
                     onFinished = {
                         speech.stop()
                         lessonId = null
@@ -152,14 +239,19 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     CourseMap(
                         lessons = cards,
                         progress = current,
-                        onOpen = { card ->
+                        onOpen = ::open,
+                        onRiver = {
                             speech.stop()
-                            isPractice = current[card.id].isComplete(card.taskCount)
-                            lessonId = card.id
+                            full = current.fullRoute
+                            river = true
                         },
                         onSettings = {
                             speech.stop()
                             settings = true
+                        },
+                        onAlphabet = {
+                            speech.stop()
+                            alphabet = true
                         },
                         onListen = { speech.play(LetterVoice.Welcome.clip) },
                         onHedgehog = { speech.play(LetterVoice.Greeting.clip) },
@@ -168,6 +260,23 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         finds = finds,
                     )
                 }
+            }
+            if (saveFailed) {
+                AlertDialog(onDismissRequest = {},
+                    title = { Text("Не удалось сохранить ответ") },
+                    text = { Text("Повтори сохранение или вернись на карту без этого ответа.") },
+                    confirmButton = { TextButton(onClick = { saveFailed = false }) { Text("Сохранить") } },
+                    dismissButton = { TextButton(onClick = {
+                        pending = null
+                        leaving = false
+                        saveFailed = false
+                        map()
+                    }) { Text("На карту") } })
+            } else if (audioFailed) {
+                AlertDialog(onDismissRequest = { speech.stop() },
+                    title = { Text("Звук прервался") },
+                    confirmButton = { TextButton(onClick = { speech.retry() }) { Text("Послушать снова") } },
+                    dismissButton = { TextButton(onClick = { speech.stop() }) { Text("Закрыть") } })
             }
         }
     }

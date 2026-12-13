@@ -1,11 +1,37 @@
 package io.github.artemiygaer.hedgehog.letters
 
 import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LetterCourseTest {
+    @Test
+    fun allAlphabetAndCourseRecordingsExist() {
+        val assets = File("src/main/assets")
+        val alphabet = assets.resolve("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
+        assertEquals("АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ", alphabet.joinToString("") { it.glyph })
+        assertEquals(33, alphabet.distinctBy { it.id }.size)
+        assertEquals(listOf("Ъ", "Ь"), alphabet.filter { it.sign }.map { it.glyph })
+        assertEquals(15, alphabet.count { it.soft.isNotEmpty() })
+        for (card in alphabet) {
+            assertEquals(card.sign, card.sample.startsWith("letters/sign_"))
+            assertTrue(card.reading.isNotBlank() && card.word.isNotBlank())
+            for (file in listOf(card.name, card.sample) + card.examples.map { it.second }) {
+                assertTrue(file, assets.resolve(file).length() > 44)
+            }
+        }
+        for (letter in Letter.entries) {
+            val card = alphabet.single { it.glyph == letter.glyph }
+            assertEquals(card.sample, letter.soundClip)
+            assertEquals(card.name, letter.nameClip)
+            assertTrue(assets.resolve(letter.exerciseClip).length() > 44)
+        }
+        assertEquals("МА", alphabet.single { it.glyph == "М" }.reading)
+        assertEquals("НА", alphabet.single { it.glyph == "Н" }.reading)
+    }
+
     @Test
     fun courseCoversTenLettersWithoutTestingUnintroducedMaterial() {
         val lessons = LetterCourse.lessons

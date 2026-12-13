@@ -229,6 +229,13 @@ fun LetterGame(
         }
         if (answered) {
             val last = taskIndex == lesson.tasks.lastIndex
+            var advanceRequested by rememberSaveable(taskIndex) { mutableStateOf(false) }
+            LaunchedEffect(advanceRequested, saving) {
+                if (advanceRequested && !saving) {
+                    speech.stop()
+                    if (last) onFinished() else taskIndex++
+                }
+            }
             FindReward(
                 find = reward.find,
                 glyph = task.target.glyph,
@@ -254,14 +261,8 @@ fun LetterGame(
                     }
                 },
                 nextLabel = if (last) "Зажечь фонарик" else "Дальше",
-                nextEnabled = !saving,
-                onNext = {
-                    if (!saving && answered) {
-                        answered = false
-                        speech.stop()
-                        if (last) onFinished() else taskIndex++
-                    }
-                },
+                nextEnabled = !advanceRequested,
+                onNext = { advanceRequested = true },
             )
             return@Column
         }

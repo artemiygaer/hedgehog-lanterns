@@ -13,8 +13,12 @@ import io.github.artemiygaer.hedgehog.design.ForestFind
 import io.github.artemiygaer.hedgehog.letters.*
 import java.io.File
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -170,6 +174,10 @@ class GameFlowTest {
                 tap("Давай вместе")
                 icon("Рисунок $w").assertIsSelected()
             }
+            if (!full && w == "СОМ") {
+                finishDuringSave()
+                continue
+            }
             icon("Рисунок $w").assertIsDisplayed().performClick()
             if (full)
                 captureReward(
@@ -182,6 +190,7 @@ class GameFlowTest {
                 )
             tap(if (w == "СОМ") "Зажечь фонарики" else "Дальше")
         }
+        waitFor(hasText("Мы перешли ручей!"))
         capture("$device-done")
         tap("К лесной тропе")
         ui.onNodeWithText("Мостик пройден!").assertExists()
@@ -192,6 +201,29 @@ class GameFlowTest {
         val words = progress[RiverCourse.meadow.id]
         Assert.assertEquals(1, words.independent)
         Assert.assertEquals(3, words.guided)
+    }
+
+    private fun finishDuringSave() = runBlocking {
+        val store = ui.activity.gameData
+        val locked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val write =
+            launch(Dispatchers.IO) {
+                store.edit {
+                    locked.complete(Unit)
+                    release.await()
+                }
+            }
+        try {
+            withTimeout(5000) { locked.await() }
+            icon("Рисунок СОМ").performClick()
+            tap("Зажечь фонарики")
+            ui.onNodeWithText("Зажечь фонарики").assertIsNotEnabled()
+            ui.onNodeWithText("Мы перешли ручей!").assertDoesNotExist()
+        } finally {
+            release.complete(Unit)
+            write.join()
+        }
     }
 
     @Test

@@ -227,7 +227,11 @@ class CourseInstrumentedTest {
     private fun click(selector: BySelector) = waitFor(selector).click()
 
     private fun waitFor(selector: BySelector) =
-        checkNotNull(device.wait(Until.findObject(selector), 30_000)) { "Элемент не найден: $selector" }
+        checkNotNull(device.wait(Until.findObject(selector), 30_000)) {
+            val visible = device.findObjects(By.pkg(context.packageName))
+                .mapNotNull { it.text ?: it.contentDescription }.joinToString()
+            "Элемент не найден: $selector. На экране: $visible"
+        }
 
     private fun launchGame() {
         device.executeShellCommand("am start -W -n ${context.packageName}/.MainActivity")

@@ -106,12 +106,21 @@ fun RiverGame(
         val choices = remember(seed) { step.choices(seed) }
         var choosing by rememberSaveable { mutableStateOf(false) }
         var answered by rememberSaveable { mutableStateOf(false) }
+        var advanceRequested by rememberSaveable { mutableStateOf(false) }
         var mistake by rememberSaveable { mutableStateOf(false) }
         var helped by rememberSaveable { mutableStateOf(false) }
         var showHint by rememberSaveable { mutableStateOf(false) }
         var speaker by remember { mutableIntStateOf(-1) }
         var heard by rememberSaveable { mutableIntStateOf(0) }
         val last = index == chapter.steps.lastIndex
+        // Ребёнок может нажать стрелку, пока DataStore ещё записывает ответ.
+        // Переходим один раз после записи, не требуя второго касания.
+        LaunchedEffect(advanceRequested, saving) {
+            if (advanceRequested && answered && !saving) {
+                speech.stop()
+                if (last && chapter != RiverCourse.meadow) onNext() else index++
+            }
+        }
         val target =
             letter?.sample ?: if (step.kind == Kind.Blend) RiverCourse.guide(text) else sample(text)
         val active by speech.playing.collectAsState()
@@ -414,14 +423,8 @@ fun RiverGame(
                 answered ->
                     LanternButton(
                         if (last && chapter == RiverCourse.meadow) "Зажечь фонарики" else "Дальше",
-                        {
-                            if (answered && !saving) {
-                                answered = false
-                                speech.stop()
-                                if (last && chapter != RiverCourse.meadow) onNext() else index++
-                            }
-                        },
-                        enabled = !saving,
+                        { advanceRequested = true },
+                        enabled = !advanceRequested,
                         trailing = LanternIcon.Play,
                     )
                 isGuide -> LanternButton("Прочитать вместе", ::read, trailing = LanternIcon.Sound)

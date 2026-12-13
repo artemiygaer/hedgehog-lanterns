@@ -58,6 +58,11 @@ class GameFlowTest {
         )
         if (text == "Дальше") {
             control.performTouchInput { click(percentOffset(.8f, .5f)) }
+            // Compose может простаивать, пока DataStore сохраняет ответ в фоновом потоке.
+            // Ждём ухода со сцены награды после единственного касания.
+            ui.waitUntil(10000) {
+                ui.onAllNodesWithText("Получилось!").fetchSemanticsNodes().isEmpty()
+            }
         } else control.performClick()
         ui.waitForIdle()
     }

@@ -128,24 +128,43 @@ class LetterCourseTest {
     }
 
     @Test
-    fun helpAndMistakesBringLettersBackWithoutAwardingExtraCredit() {
-        var data = FireflyProgress(revisit = setOf(Letter.Sch))
-        val path = data.plan()
-        assertTrue("Щ" in path)
-        path.indices.forEach { index ->
-            data =
-                data.record(
-                    0,
-                    path,
-                    index,
-                    if (index == 0) AnswerOutcome.Guided else AnswerOutcome.Independent,
-                )
+    fun newWalksVaryTheLettersAndKeepTheSelectedFocus() {
+        val firsts =
+            (1..80).map { FireflyProgress().plan(random = kotlin.random.Random(it)).toSet() }
+        assertTrue(firsts.distinct().size > 5)
+        var previous = ""
+        val random = kotlin.random.Random(91)
+        repeat(50) {
+            val path = FireflyProgress().plan(Letter.Sch, random, previous)
+            assertTrue(path.first() == 'Щ')
+            assertTrue(path.toSet() != previous.toSet())
+            previous = path
         }
-        assertEquals(0, data.recall.getValue(FireflyProgress.target(path, 0)).cleanWalks)
-        assertTrue(data.recall.values.all { it.cleanWalks <= 1 })
-        assertTrue(path.first() in data.plan())
-        assertEquals(1, data.toRepeat.size)
-        assertEquals(0, data.revisit.size)
+    }
+
+    @Test
+    fun mistakeAtAnyStepEndsOnlyThisRoundAndBringsBackMissedLetter() {
+        for (miss in 0..4) {
+            var data = FireflyProgress(walks = 3)
+            val path = data.plan(random = kotlin.random.Random(54))
+            val missed = FireflyProgress.target(path, miss)
+            repeat(miss) { data = data.record(3, path, it, AnswerOutcome.Independent) }
+            data = data.record(3, path, miss, AnswerOutcome.Retry)
+            assertEquals(0, data.step)
+            assertEquals("", data.path)
+            assertEquals(3, data.walks)
+            assertEquals(1, data.failures)
+            assertEquals(listOf(missed), data.toRepeat)
+            assertEquals(1, data.recall.size)
+            assertEquals(data, data.record(3, path, miss, AnswerOutcome.Independent))
+            val retry = data.plan()
+            assertTrue(missed.glyph in retry)
+            assertTrue(retry.toSet() != path.toSet())
+            retry.indices.forEach { data = data.record(4, retry, it, AnswerOutcome.Independent) }
+            assertEquals(4, data.walks)
+            assertTrue(data.toRepeat.isEmpty())
+            assertEquals(1, data.recall.getValue(missed).cleanWalks)
+        }
     }
 
     @Test

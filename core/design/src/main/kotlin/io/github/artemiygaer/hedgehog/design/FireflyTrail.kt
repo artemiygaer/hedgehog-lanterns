@@ -3,6 +3,8 @@ package io.github.artemiygaer.hedgehog.design
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -12,8 +14,8 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
@@ -22,7 +24,7 @@ fun Cottage(modifier: Modifier) {
     Canvas(modifier) { cottage(center, size.minDimension * .94f, true) }
 }
 
-private fun DrawScope.glow(p: Offset, r: Float, color: Color) {
+internal fun DrawScope.glow(p: Offset, r: Float, color: Color) {
     drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), p, r), r, p)
 }
 
@@ -133,99 +135,263 @@ fun FireflyTrail(
     total: Int,
     speaking: Boolean,
     onListen: () -> Unit,
+    failed: Boolean,
+    celebrating: Boolean,
+    onSpark: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val motion = ValueAnimator.areAnimatorsEnabled()
     val progress = remember { Animatable(steps.toFloat()) }
-    LaunchedEffect(steps) {
-        if (motion) progress.animateTo(steps.toFloat(), tween(850))
-        else progress.snapTo(steps.toFloat())
+    val celebration = remember { Animatable(1f) }
+    val emphasis by
+        animateFloatAsState(
+            if (failed) 1f else 0f,
+            if (motion) tween(440) else snap(),
+            label = "Удивление",
+        )
+    val moving by remember(steps) { derivedStateOf { progress.value < steps } }
+    val end = steps == total && !failed
+    val enabled = steps > 0 && !failed
+    val onChime by rememberUpdatedState(onSpark)
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    var release by remember { mutableStateOf(Offset.Zero) }
+    var launches by remember { mutableIntStateOf(0) }
+    var encores by remember { mutableIntStateOf(0) }
+    val flight = remember { Animatable(1f) }
+    fun send(point: Offset) {
+        release = point
+        finger = null
+        launches++
+        onChime()
     }
-    val moving by remember { derivedStateOf { progress.isRunning } }
+    LaunchedEffect(launches) {
+        if (launches > 0 && motion) {
+            flight.snapTo(0f)
+            flight.animateTo(1f, tween(1450, easing = LinearEasing))
+        }
+    }
+    LaunchedEffect(steps, encores) {
+        val walk = progress.value != steps.toFloat()
+        if (walk && motion)
+            progress.animateTo(steps.toFloat(), tween(760, easing = FastOutSlowInEasing))
+        else progress.snapTo(steps.toFloat())
+        if ((walk || encores > 0) && motion) {
+            celebration.snapTo(0f)
+            celebration.animateTo(1f, tween(if (end) 2050 else 1280, easing = LinearEasing))
+        }
+    }
     val time =
         if (motion)
             rememberInfiniteTransition(label = "Светлячки")
                 .animateFloat(
                     0f,
                     TURN,
-                    infiniteRepeatable(tween(4200, easing = LinearEasing)),
-                    label = "Полёт",
+                    infiniteRepeatable(tween(5600, easing = LinearEasing)),
+                    label = "Взмахи крыльев",
                 )
         else null
     BoxWithConstraints(modifier.clip(RoundedCornerShape(26.dp))) {
-        Canvas(Modifier.matchParentSize()) { forest() }
         Canvas(Modifier.matchParentSize()) {
+            forest()
+            meadow()
+        }
+        val interactive =
+            if (!enabled) Modifier
+            else
+                Modifier.semantics {
+                        contentDescription = "Провести светлячка к домику"
+                        role = Role.Button
+                        onClick {
+                            send(Offset(.32f, .25f))
+                            true
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures { send(Offset(it.x / size.width, it.y / size.height)) }
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragCancel = { finger = null },
+                            onDragEnd = { finger?.let { send(it) } },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                finger =
+                                    Offset(
+                                        (change.position.x / size.width).coerceIn(.03f, .97f),
+                                        (change.position.y / size.height).coerceIn(.08f, .94f),
+                                    )
+                            },
+                        )
+                    }
+        Canvas(Modifier.matchParentSize().then(interactive)) {
             val w = size.width
             val h = size.height
             val t = time?.value ?: 0f
-            val traveled = progress.value
-            cottage(Offset(w * .825f, h * .454f), min(w * .31f, h * .55f), traveled >= total - .15f)
-            for (i in 1..total) {
-                val x = w * (.14f + i * .54f / total)
-                val base = Offset(x, h * (.874f - .021f * i))
-                val light = (traveled - i + 1).coerceIn(0f, 1f)
-                val gold = Color(0xFFFFDA68)
-                val r = min(w * .041f, h * .07f)
-                drawOval(Color(0xFF173538), base - Offset(r, r * .28f), Size(r * 2, r * 1.12f))
-                drawOval(
-                    lerp(Color(0xFF7FA292), gold, light),
-                    base - Offset(r, r * .52f),
-                    Size(r * 2, r * 1.04f),
+            val k = progress.value
+            val p = flight.value
+            val house = Offset(w * .835f, h * .45f)
+            val lamp = house + Offset(w * .048f, h * .102f)
+            val lit =
+                k >= total - .12f || enabled && (p in .55f..0.98f || (!motion && launches > 0))
+            for (i in 0..7) {
+                val at = Offset(w * (.05f + .112f * i), h * (.085f + .044f * sin(i * 8f)))
+                twinkle(
+                    at,
+                    h * (.008f + .007f * (1 + sin(t * 2 + i))),
+                    ForestColors.Cream.copy(alpha = .74f),
                 )
-                if (light > 0) {
-                    val p =
-                        Offset(
-                            x + sin(i + t) * h * .04f,
-                            base.y - (h * (.60f + .06f * sin(i * 4f + t * 2)) * light),
-                        )
-                    glow(p, h * .12f, Color(0xCDFFDF49))
-                    for (dir in listOf(-1, 1)) rotate(36f * dir, p) {
-                        drawOval(
-                            Color(0xD6DAFFFF),
-                            p - Offset(h * .014f, h * .056f),
-                            Size(h * .028f, h * .054f),
-                        )
-                    }
-                    drawCircle(Color(0xFFFFF8AE), h * .024f, p)
-                    if (light < 1f)
-                        for (j in 1..7) {
-                            drawCircle(
-                                gold.copy(alpha = 1 - light),
-                                h * .007f,
-                                p +
-                                    Offset(
-                                        cos(j * TURN / 7f) * light * r * 2,
-                                        sin(j * TURN / 7f) * light * r * 2,
-                                    ),
-                            )
-                        }
+            }
+            if (lit) {
+                for (i in 0..3) {
+                    val f = (t / TURN * 2f + i * .25f) % 1f
+                    val at =
+                        house + Offset(h * (.10f + sin(t * 3 + i) * .04f), -h * (.18f + .3f * f))
+                    drawCircle(
+                        Color(0xFFFFE6B9).copy(alpha = .36f * (1 - f)),
+                        h * (.012f + .034f * f),
+                        at,
+                    )
                 }
             }
+            cottage(house, min(w * .30f, h * .535f), lit)
+            for (i in 1..total) {
+                val x = w * (.15f + i * .50f / total)
+                val base = Offset(x, h * (.88f - .021f * i))
+                val light = (k - i + 1).coerceIn(0f, 1f)
+                val r = min(w * .044f, h * .081f)
+                val gold = Color(0xFFFFD75F)
+                if (light > 0f) glow(base, 1.9f * r, gold.copy(alpha = .46f * light))
+                drawOval(
+                    Color(0x660C241E),
+                    base - Offset(r * 1.05f, r * .13f),
+                    Size(r * 2.15f, r * 1.13f),
+                )
+                drawOval(
+                    lerp(Color(0xFF365056), Color(0xFFBB7135), light),
+                    base - Offset(r, r * .34f),
+                    Size(r * 2, r * 1.12f),
+                )
+                val stone = lerp(Color(0xFF739C99), gold, light)
+                drawOval(
+                    Brush.verticalGradient(
+                        listOf(lerp(stone, Color.White, .52f), stone),
+                        base.y - r * .5f,
+                        base.y + r * .3f,
+                    ),
+                    base - Offset(r, r * .53f),
+                    Size(r * 2, r * 1.06f),
+                )
+                drawCircle(Color(0x77FFFFFF), r * .095f, base - Offset(r * .43f, r * .19f))
+                if (light > 0f) {
+                    val top =
+                        Offset(
+                            x + sin(i + t) * h * .027f,
+                            h * (.212f + .056f * sin(i * 4f + t * 2)),
+                        )
+                    val fly =
+                        base +
+                            (top - base) * light +
+                            Offset(sin(light * PI).toFloat() * h * .10f, 0f)
+                    lightBug(fly, h * .027f, t + i, if (i % 2 == 0) Color(0xFFB7FF8B) else gold)
+                }
+            }
+            if (enabled && (finger != null || p < 1f)) {
+                val start = finger ?: release
+                val from = Offset(start.x * w, start.y * h)
+                val u = if (finger == null) (p / .56f).coerceIn(0f, 1f) else 0f
+                fun arc(v: Float) =
+                    from + (lamp - from) * v - Offset(0f, h * .19f * sin(v * PI.toFloat()))
+                if (u < 1f) {
+                    for (i in 1..10) {
+                        val fade = (1 - i * .09f) * u
+                        drawCircle(
+                            ForestColors.Cream.copy(alpha = fade),
+                            h * .013f * (1 - i * .06f),
+                            arc((u - i * .035f).coerceAtLeast(0f)),
+                        )
+                    }
+                    lightBug(arc(u), h * .046f, t * 2)
+                } else burst(lamp, (p - .56f) / .44f, 2)
+            }
+            if (failed) drawRect(Color(0xFF10263F).copy(alpha = .52f * emphasis))
         }
-        val span = minOf(maxWidth * .33f, maxHeight * .59f)
+        val cheers =
+            when (steps) {
+                1 -> HedgehogReaction.Wink
+                2 -> HedgehogReaction.Wave
+                3 -> HedgehogReaction.Clap
+                4 -> HedgehogReaction.Joy
+                else -> HedgehogReaction.Triumph
+            }
+        val reaction =
+            when {
+                failed -> HedgehogReaction.Sad
+                moving -> HedgehogReaction.Walk
+                celebrating && steps > 0 -> cheers
+                else -> null
+            }
+        val earned = if (moving) steps - 1 else steps
+        val finds =
+            (if (earned >= 2) ForestFind.Leaf.mask else 0) or
+                (if (earned >= 3) ForestFind.Lantern.mask else 0) or
+                (if (earned == 4) ForestFind.Apple.mask else 0)
+        val span = minOf(maxWidth * .39f, maxHeight * .70f)
         val width = maxWidth
         val height = maxHeight
         HedgehogGuide(
             speaking,
-            onListen,
-            Modifier.offset {
-                    val fraction = progress.value / total
-                    IntOffset(
-                        (width * (.145f + .51f * fraction) - span * .5f).roundToPx(),
-                        (height * (.886f - .10f * fraction) - span * .83f).roundToPx(),
-                    )
-                }
-                .size(span),
-            reaction =
+            {
+                if (celebrating && !moving) encores++
+                onListen()
+            },
+            Modifier.size(span).graphicsLayer {
+                val fraction = progress.value / total
+                val x = .18f + .435f * fraction
+                translationX = width.toPx() * (x + (.5f - x) * emphasis) - span.toPx() * .5f
+                translationY =
+                    height.toPx() * (.884f - .10f * fraction * (1 - emphasis)) - span.toPx() * .906f
+                transformOrigin = TransformOrigin(.5f, .9f)
+                scaleX = 1f + emphasis * .32f
+                scaleY = scaleX
+            },
+            reaction = reaction,
+            finds = finds,
+            landing =
+                if (!celebrating || moving) null
+                else
+                    when (steps) {
+                        2 -> ForestFind.Leaf
+                        3 -> ForestFind.Lantern
+                        4 -> ForestFind.Apple
+                        else -> null
+                    },
+            gesture =
                 when {
-                    moving -> HedgehogReaction.Walk
-                    steps == total -> HedgehogReaction.Wave
-                    steps > 0 -> HedgehogReaction.Wink
-                    else -> null
+                    failed -> HedgehogReaction.Sad
+                    end -> HedgehogReaction.Triumph
+                    celebrating -> cheers
+                    else -> HedgehogReaction.Wave
                 },
-            actionLabel = "Ёжик, повтори",
+            actionLabel =
+                when {
+                    failed -> "Грустный ёжик"
+                    end -> "Дать пять ёжику"
+                    celebrating -> "Порадоваться с ёжиком"
+                    else -> "Ёжик, повтори"
+                },
             showSoundBadge = false,
+            preloadExpressions = true,
             event = steps,
         )
+        Canvas(Modifier.matchParentSize()) {
+            if (failed || !motion) return@Canvas
+            val phase = celebration.value
+            val star = Offset(size.width * (.18f + .435f * steps / total), size.height * .45f)
+            burst(star, phase, steps)
+            if (end) {
+                burst(Offset(size.width * .23f, size.height * .38f), (phase - .16f) * 1.32f, 4)
+                burst(Offset(size.width * .82f, size.height * .32f), (phase - .42f) * 1.8f, 3)
+            }
+        }
     }
 }

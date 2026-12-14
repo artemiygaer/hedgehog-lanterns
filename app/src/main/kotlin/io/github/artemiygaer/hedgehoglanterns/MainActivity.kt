@@ -83,6 +83,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var alphabet by rememberSaveable { mutableStateOf(false) }
     var walk by rememberSaveable { mutableStateOf<String?>(null) }
+    var previousWalk by rememberSaveable { mutableStateOf<String?>(null) }
     var walkNumber by rememberSaveable { mutableIntStateOf(0) }
     var practice by rememberSaveable { mutableStateOf<String?>(null) }
     var river by rememberSaveable { mutableStateOf(false) }
@@ -152,8 +153,9 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
             fun startWalk(focus: Letter? = null) {
                 speech.stop()
                 alphabet = false
-                walkNumber = current.home.walks
-                walk = current.home.plan(focus)
+                walkNumber = current.home.round
+                walk = current.home.plan(focus, previous = previousWalk ?: current.home.lastPath)
+                previousWalk = walk
             }
             LaunchedEffect(pending, saveFailed) {
                 val index = pending ?: return@LaunchedEffect
@@ -184,7 +186,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
             when {
                 path != null -> key(walkNumber, path) {
                     FireflyGame(
-                        path, current.home.step, speech, current.effects, saving,
+                        path, current.home.step, speech, current.effects, saving, current.home.round > walkNumber,
                         ::record, ::back, { startWalk() }, body,
                     )
                 }

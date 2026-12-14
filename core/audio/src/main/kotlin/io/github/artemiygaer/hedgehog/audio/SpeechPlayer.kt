@@ -49,6 +49,12 @@ class SpeechPlayer(context: Context) {
         start(clips.map { Clip(it, spoken = true) })
     }
 
+    fun playEffectIfIdle(path: String) {
+        if (current == null && pending.isEmpty() && !interrupted.value) {
+            start(listOf(Clip(path, spoken = false)))
+        }
+    }
+
     fun introduce(before: String, examples: List<Pair<String, String>>, after: String) {
         start(buildList {
             add(Clip(before, spoken = true))
@@ -135,6 +141,7 @@ class SpeechPlayer(context: Context) {
         if (request.isEmpty()) return
         val remaining = listOfNotNull(current) + pending
         stop()
+        if (remaining.none { it.spoken }) return
         retryClips = remaining
         interrupted.value = remaining.isNotEmpty()
     }

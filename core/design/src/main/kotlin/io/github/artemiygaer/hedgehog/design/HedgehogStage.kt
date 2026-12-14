@@ -46,14 +46,19 @@ import kotlin.math.sin
 
 internal const val TURN = (2 * PI).toFloat()
 
-enum class HedgehogReaction { Hop, Wave, Wink, Fireflies, Leaf, Lantern, Guide, Run, Walk, Watch, Apple, Mushroom }
+enum class HedgehogReaction {
+    Hop, Wave, Wink, Fireflies, Leaf, Lantern, Guide, Run, Walk, Watch, Apple, Mushroom,
+    Sad, Clap, Joy, Triumph,
+}
 
-private enum class HedgehogFrame(val drawable: Int) {
+private enum class HedgehogFrame(val drawable: Int, val extra: Boolean = false) {
     Side(R.drawable.hedgehog_side), Blink(R.drawable.hedgehog_blink), Talk(R.drawable.hedgehog_talk),
     Wave(R.drawable.hedgehog_wave), Run(R.drawable.hedgehog_run), Turning(R.drawable.hedgehog_turning),
     Front(R.drawable.hedgehog_front), FrontTalk(R.drawable.hedgehog_front_talk),
     FrontWave(R.drawable.hedgehog_front_wave), FrontBlink(R.drawable.hedgehog_front_blink),
     LookLeft(R.drawable.hedgehog_look_left), LookRight(R.drawable.hedgehog_look_right), Wink(R.drawable.hedgehog_wink),
+    Sad(R.drawable.hedgehog_sad, true), Delight(R.drawable.hedgehog_delight, true),
+    Champion(R.drawable.hedgehog_champion, true),
 }
 
 @Composable
@@ -68,22 +73,32 @@ fun HedgehogGuide(
     event: Int = 0,
     showSoundBadge: Boolean = true,
     landing: ForestFind? = null,
+    preloadExpressions: Boolean = false,
 ) {
     var taps by remember(reaction, event) { mutableIntStateOf(0) }
     val action = if (taps > 0) gesture else reaction
+    val expression = when (action) {
+        HedgehogReaction.Sad -> HedgehogFrame.Sad
+        HedgehogReaction.Clap, HedgehogReaction.Joy -> HedgehogFrame.Delight
+        HedgehogReaction.Triumph -> HedgehogFrame.Champion
+        else -> null
+    }
     val actionTime = remember(action, event, taps) { Animatable(0f) }
     val motion = ValueAnimator.areAnimatorsEnabled()
     val facing = animateFloatAsState(
         when {
-            taps > 0 || action == HedgehogReaction.Wave || action == HedgehogReaction.Wink -> 1f
+            expression != null || taps > 0 || action == HedgehogReaction.Wave || action == HedgehogReaction.Wink -> 1f
             action == HedgehogReaction.Fireflies -> 0.44f
             else -> 0f
         },
-        if (motion) tween(450) else snap(),
+        if (motion) tween(325) else snap(),
         label = "hedgehog facing player",
     )
     val looksAtPlayer by remember(facing) { derivedStateOf { facing.value >= 0.64f } }
-    val frames = HedgehogFrame.entries.map { ImageBitmap.imageResource(it.drawable) }
+    // В прогулке декодируем все позы при знакомстве, чтобы не задерживать первый прыжок.
+    val frames = HedgehogFrame.entries
+        .filter { preloadExpressions || !it.extra || it == expression }
+        .associateWith { ImageBitmap.imageResource(it.drawable) }
     val findArt = rememberFindArt()
     LaunchedEffect(actionTime, motion) {
         if (action != null && motion) {
@@ -91,13 +106,15 @@ fun HedgehogGuide(
                 HedgehogReaction.Run -> 1650
                 HedgehogReaction.Walk -> 780
                 HedgehogReaction.Watch -> 650
+                HedgehogReaction.Sad -> 980
+                HedgehogReaction.Joy, HedgehogReaction.Triumph -> 1760
                 else -> 1260
             }
             actionTime.animateTo(1f, tween(duration, easing = LinearEasing))
         }
     }
     val clock = if (motion) rememberInfiniteTransition(label = "hedgehog idle").animateFloat(
-        0f, 20f, infiniteRepeatable(tween(20_000, easing = LinearEasing)), label = "forest time",
+        0f, 198f, infiniteRepeatable(tween(198_000, easing = LinearEasing)), label = "forest time",
     ) else null
 
     Box(
@@ -133,6 +150,13 @@ fun HedgehogGuide(
                 else -> 0f
             }
             val hop = when (action) {
+                HedgehogReaction.Clap -> .10f * abs(sin(phase * TURN * 2f)) * energy
+                HedgehogReaction.Joy, HedgehogReaction.Triumph -> {
+                    // Два прыжка по параболе с меньшим вторым отскоком.
+                    val u = ((phase - .12f) / .40f).coerceIn(0f,2f)
+                    val p = u % 1f
+                    (if (u < 1f) .32f else .17f) * 4f * p * (1f - p)
+                }
                 HedgehogReaction.Hop, HedgehogReaction.Mushroom -> energy * abs(sin(phase * TURN)) * 0.36f
                 HedgehogReaction.Run -> abs(stride) * 0.10f
                 HedgehogReaction.Walk -> abs(stride) * 0.18f
@@ -140,12 +164,16 @@ fun HedgehogGuide(
             }
             val angle = if (watching) energy else facing.value
             val lean = when (action) {
+                HedgehogReaction.Sad -> -5f * energy
+                HedgehogReaction.Clap -> 4f * energy * sin(phase * TURN * 3f)
+                HedgehogReaction.Joy, HedgehogReaction.Triumph -> 9f * energy * sin(phase * TURN * 2f)
                 HedgehogReaction.Run, HedgehogReaction.Walk -> -stride * 4f
                 HedgehogReaction.Apple, HedgehogReaction.Leaf -> sin(phase * TURN) * energy * 7f
                 else -> look * 2.5f + sin(angle * PI).toFloat() * 3f
             }
             val blink = motion && abs(time % 3.8f - 2.8f) < 0.070f
-            val delighted = action != null && !watching && action != HedgehogReaction.Guide && energy > 0.16f
+            val delighted = action != null && !watching && action != HedgehogReaction.Guide &&
+                action != HedgehogReaction.Sad && energy > .01f
             val mouth = speaking && (!motion || abs(sin(time * TURN * 2.8f)) > 0.59f) || delighted && energy > 0.84f
             val face = when {
                 angle >= 0.64f -> when {
@@ -179,14 +207,18 @@ fun HedgehogGuide(
             rotate(lean, moving) {
                 scale(direction, 1f, moving) {
                     val frame = Size(width, height)
-                    val hedgehog = frames[face.ordinal]
+                    val pose = if (expression != null && angle >= .64f) expression else face
+                    val hedgehog = frames.getValue(pose)
                     drawCharacter(hedgehog, moving, frame)
                     drawCarriedFinds(findArt, hedgehog, moving, frame, angle, finds,
                         landing.takeIf { motion && taps == 0 }, phase)
+                    if (action == HedgehogReaction.Triumph && angle >= .64f) {
+                        drawVictoryCrown(moving, width)
+                    }
                 }
             }
             if (orbit) drawOrbit(findArt.getValue(ForestFind.Firefly), moving, width, time)
-            if (delighted) drawCelebration(moving, width, action, phase, energy)
+            if (delighted && action != HedgehogReaction.Walk) drawCelebration(moving, width, action, phase, energy)
             if (action == HedgehogReaction.Guide && energy > 0f) {
                 val tip = ground + Offset(-width * 0.16f, width * 0.03f)
                 val tint = ForestColors.Amber.copy(alpha = energy)

@@ -309,7 +309,7 @@ internal fun ParentScreen(
             if (repeat.isNotEmpty()) {
                 Text("Повторить · " + repeat.joinToString("  ") { it.glyph }, color = ForestColors.Amber)
             }
-            Text("После ошибки или подсказки буква возвращается в игру. Для отдельной тренировки выберите её в азбуке между прогулками.",
+            Text("В прогулке пять ответов подряд без подсказок. После ошибки раунд начинается заново. Букву для тренировки можно выбрать в азбуке между прогулками.",
                 style = MaterialTheme.typography.bodyMedium)
         }
         val repeats = lessons.mapNotNull { progress.practice[it.id] }

@@ -328,45 +328,134 @@ class GameFlowTest {
 
     @Test
     fun fiveFirefliesResumeAfterOneStepAndKeepMistakes() {
-        tap("Дом светлячков")
+        val store = LocalProgress(ui.activity, emptyList())
+        fun data() = runBlocking { store.changes.first().home }
+        fun practice(letter: String) {
+            tap("Азбука")
+            ui.onNodeWithText(letter).performScrollTo().performClick()
+            ui.onNodeWithText("Поиграть с «$letter»")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+        }
+        practice("А")
         capture("home-intro")
         tap("Найти букву")
         capture("home-question")
-        tap("О")
-        ui.onNodeWithText("Огоньки · 0 из 5").assertExists()
-        tap("О")
-        ui.onNodeWithText("Буква светится").assertExists()
+        val top = icon("На карту").getUnclippedBoundsInRoot().top
+        icon("Подсказка").assertDoesNotExist()
         tap("А")
         ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
         icon("На карту").performClick()
         waitFor(hasText("Лесная тропа"))
         ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
+        val path = data().path
         tap("Дом светлячков")
         waitFor(hasText("Найди букву"))
         ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
-        for ((i, letter) in listOf("О", "А", "О", "А").withIndex()) {
-            tap(letter)
-            if (i == 1) captureReward("home-step")
+        icon("Провести светлячка к домику").performTouchInput {
+            swipe(percentOffset(.29f, .18f), percentOffset(.68f, .36f), 400)
+        }
+        captureReward("home-flight")
+        Assert.assertEquals(1, data().step)
+        for (i in 1..4) {
+            icon("Подсказка").assertDoesNotExist()
+            tap(path[i].toString())
+            Assert.assertEquals(top, icon("На карту").getUnclippedBoundsInRoot().top)
+            if (i == 2) captureReward("home-step")
+            ui.mainClock.advanceTimeBy(2600)
             finishSound()
-            if (i < 3) waitFor(hasText("Найди букву"))
+            if (i < 4) waitFor(hasText("Найди букву"))
         }
         waitFor(hasText("Мы дома!"))
         capture("home-end", "К лесной тропе", "Ещё прогулка")
-        val data = runBlocking { LocalProgress(ui.activity, emptyList()).changes.first().home }
-        Assert.assertEquals(1, data.walks)
-        Assert.assertEquals(0, data.step)
-        Assert.assertEquals(listOf(Letter.A), data.toRepeat)
-        Assert.assertEquals(1, data.recall.getValue(Letter.O).cleanWalks)
+        icon("Дать пять ёжику").performClick()
+        captureReward("home-high-five")
+        Assert.assertEquals(1, data().walks)
+        Assert.assertEquals(0, data().step)
+        Assert.assertTrue(data().toRepeat.isEmpty())
+        Assert.assertEquals(1, data().recall.getValue(Letter.A).cleanWalks)
         tap("Ещё прогулка")
-        ui.onNodeWithText("А").assertIsDisplayed()
-        ui.onNodeWithText("У").assertIsDisplayed()
+        waitFor(hasText("Слушай и повторяй"))
         icon("На карту").performClick()
-        tap("Азбука")
-        ui.onNodeWithText("Щ").performScrollTo().performClick()
-        ui.onNodeWithText("Поиграть с «Щ»").performScrollTo().assertIsDisplayed().performClick()
+        practice("Щ")
         tap("Найти букву")
         tap("Щ")
-        ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
+        ui.mainClock.advanceTimeBy(2600)
+        finishSound()
+        waitFor(hasText("Найди букву"))
+        val next = data().path
+        for (i in 1..3) {
+            tap(next[i].toString())
+            ui.mainClock.advanceTimeBy(2600)
+            finishSound()
+            waitFor(hasText("Найди букву"))
+        }
+        tap(next.first { it != next.last() }.toString())
+        icon("Грустный ёжик").assertExists()
+        icon("Подсказка").assertDoesNotExist()
+        ui.onNodeWithText(next.last().toString()).assertDoesNotExist()
+        finishSound()
+        capture("home-fail", "Начать заново", "К лесной тропе")
+        icon("Послушать снова").performClick()
+        tap("Начать заново")
+        waitFor(hasText("Слушай и повторяй"))
+        ui.onNodeWithText("Огоньки · 0 из 5").assertIsDisplayed()
+        ui.onNodeWithText(next.last().toString()).assertIsDisplayed()
+        Assert.assertEquals(1, data().walks)
+        Assert.assertEquals(1, data().failures)
+        Assert.assertEquals(0, data().step)
+        Assert.assertEquals(listOf(FireflyProgress.target(next, 4)), data().toRepeat)
+    }
+
+    @Test
+    @Config(qualifiers = "w392dp-h790dp-xhdpi")
+    fun fireflyWordFitsOneLineAndMistakeCanRestartImmediately() {
+        tap("Азбука")
+        ui.onNodeWithText("У").performScrollTo().performClick()
+        ui.onNodeWithText("Поиграть с «У»").performScrollTo().performClick()
+        tap("Найти букву")
+        icon("Послушать снова").performClick()
+        ui.onNodeWithText("УТКА").assertDoesNotExist()
+        // Пока измеряем слово, реплика должна оставаться активной до ручного перехода.
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(8000, 1) }
+        tap("У")
+        val layouts = mutableListOf<TextLayoutResult>()
+        ui.onNodeWithText("УТКА").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(layouts)
+        }
+        Assert.assertEquals(1, layouts.single().lineCount)
+        val layout = layouts.single()
+        capture("home-word")
+        Assert.assertFalse(
+            "Границы слова ${layout.size} и строка ${layout.getLineRight(0)} × ${layout.getLineBottom(0)}",
+            layout.hasVisualOverflow,
+        )
+        tap("Дальше")
+        waitFor(hasText("Найди букву"))
+        tap("У")
+        icon("Грустный ёжик").assertExists()
+        tap("Начать заново")
+        waitFor(hasText("Слушай и повторяй"))
+        ui.onNodeWithText("Огоньки · 0 из 5").assertIsDisplayed()
+    }
+
+    @Test
+    fun fireflyChimeNeverInterruptsSpeechOrRequestsAReplay() {
+        finishSound()
+        val player = ui.runOnIdle { SpeechPlayer(ui.activity) }
+        ui.runOnIdle {
+            player.playSample(Letter.M.soundClip)
+            player.playEffectIfIdle(LetterEffect.Glide.clip)
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+        Assert.assertEquals(Letter.M.soundClip, player.playing.value?.first)
+        finishSound()
+        ui.runOnIdle { player.playEffectIfIdle(LetterEffect.Glide.clip) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+        Assert.assertEquals(LetterEffect.Glide.clip, player.playing.value?.first)
+        ui.runOnIdle { player.interrupt() }
+        Assert.assertFalse(player.needsRetry.value)
     }
 
     @Test

@@ -6,13 +6,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
 import kotlin.math.abs
@@ -138,13 +139,12 @@ internal fun DrawScope.drawOrbit(firefly: ImageBitmap, origin: Offset, width: Fl
 }
 
 internal fun DrawScope.drawCharacter(bitmap: ImageBitmap, center: Offset, frame: Size) {
-    drawImage(
-        bitmap,
-        dstOffset = IntOffset(
-            (center.x - frame.width / 2f).roundToInt(), (center.y - frame.height / 2f).roundToInt(),
-        ),
-        dstSize = IntSize(frame.width.roundToInt().coerceAtLeast(1), frame.height.roundToInt().coerceAtLeast(1)),
-    )
+    // Дробная координата центра сохраняет плавность медленных движений головы и лап.
+    val w = frame.width.roundToInt().coerceAtLeast(1)
+    val h = frame.height.roundToInt().coerceAtLeast(1)
+    translate(center.x - w * .5f, center.y - h * .5f) {
+        drawImage(bitmap, dstSize = IntSize(w, h), filterQuality = FilterQuality.Medium)
+    }
 }
 
 internal fun DrawScope.drawCelebration(
@@ -159,22 +159,24 @@ internal fun DrawScope.drawCelebration(
         HedgehogReaction.Lantern -> ForestColors.Amber
         else -> MintLight
     }
-    repeat(9) { index ->
-        val angle = ((index + 0.4f) / 8.8f * PI).toFloat()
+    val count = when (action) {
+        HedgehogReaction.Wink -> 5
+        HedgehogReaction.Wave -> 7
+        HedgehogReaction.Joy -> 12
+        HedgehogReaction.Triumph -> 15
+        else -> 9
+    }
+    repeat(count) { index ->
+        val angle = ((index + 0.4f) / (count - .2f) * PI).toFloat()
         val radius = width * (.49f + phase * .19f + index % 2 * .045f)
         val p = insideStage(center + Offset(cos(angle) * radius, -sin(angle) * radius * .85f), width * .052f)
         val shine = energy * (.66f + .34f * sin(TURN * phase * 2f + index * 1.8f))
         val r = width * (.018f + .038f * shine)
         val tint = if (index % 3 == 0) ForestColors.Amber else accent
         drawCircle(Brush.radialGradient(listOf(tint.copy(alpha=shine*.78f), Color.Transparent),p,r*2.35f),r*2.35f,p)
-        val star = Path().apply {
-            moveTo(p.x,p.y-r)
-            quadraticTo(p.x+.12f*r,p.y-.14f*r,p.x+.76f*r,p.y)
-            quadraticTo(p.x+.12f*r,p.y+.14f*r,p.x,p.y+r)
-            quadraticTo(p.x-.12f*r,p.y+.14f*r,p.x-.76f*r,p.y)
-            quadraticTo(p.x-.12f*r,p.y-.14f*r,p.x,p.y-r)
+        rotate((index % 2 * 2 - 1) * (phase - .5f) * 90f, p) {
+            twinkle(p, r, Color(0xFFFFFDE1).copy(alpha=energy))
         }
-        drawPath(star, Color(0xFFFFFDE1).copy(alpha=energy))
     }
 }
 

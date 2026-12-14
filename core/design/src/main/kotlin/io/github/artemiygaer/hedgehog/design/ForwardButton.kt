@@ -34,6 +34,7 @@ internal fun ForwardButton(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean,
+    restart: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -84,23 +85,32 @@ internal fun ForwardButton(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.width(14.dp))
-            Canvas(
-                Modifier.size(50.dp).graphicsLayer { translationX = arrow.value * 5.dp.toPx() }
+            Box(
+                Modifier.size(50.dp)
+                    .graphicsLayer {
+                        if (restart) rotationZ = -arrow.value * 38f
+                        else translationX = arrow.value * 5.dp.toPx()
+                    }
+                    .background(Color(0xFFFFFCE8), CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                drawCircle(Color(0xFFFFFCE8))
-                val u = size.minDimension / 50f
                 val green = Color(0xFF065D35)
-                fun line(a: Float, b: Float, x: Float, y: Float) =
-                    drawLine(
-                        green,
-                        Offset(a * u, b * u),
-                        Offset(x * u, y * u),
-                        6.5f * u,
-                        StrokeCap.Round,
-                    )
-                line(11f, 25f, 38f, 25f)
-                line(26f, 13f, 38f, 25f)
-                line(26f, 37f, 38f, 25f)
+                if (restart) DrawIcon(LanternIcon.Restart, green, Modifier.size(39.dp))
+                else
+                    Canvas(Modifier.fillMaxSize()) {
+                        val u = size.minDimension / 50f
+                        fun line(a: Float, b: Float, x: Float, y: Float) =
+                            drawLine(
+                                green,
+                                Offset(a * u, b * u),
+                                Offset(x * u, y * u),
+                                6.5f * u,
+                                StrokeCap.Round,
+                            )
+                        line(11f, 25f, 38f, 25f)
+                        line(26f, 13f, 38f, 25f)
+                        line(26f, 37f, 38f, 25f)
+                    }
             }
         }
     }

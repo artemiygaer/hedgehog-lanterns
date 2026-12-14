@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-enum class LanternIcon { Back, Sound, Play, Check, Hint, Book, Lock, Settings }
+enum class LanternIcon { Back, Sound, Play, Check, Hint, Book, Lock, Settings, Restart }
 
 @Composable
 fun RoundControl(
@@ -55,8 +55,8 @@ fun LanternButton(
     trailing: LanternIcon? = null,
     secondary: Boolean = false,
 ) {
-    if (trailing == LanternIcon.Play && !secondary) {
-        ForwardButton(label, onClick, modifier, enabled)
+    if ((trailing == LanternIcon.Play || trailing == LanternIcon.Restart) && !secondary) {
+        ForwardButton(label, onClick, modifier, enabled, restart = trailing == LanternIcon.Restart)
         return
     }
     Button(
@@ -94,6 +94,13 @@ fun DrawIcon(icon: LanternIcon, color: Color, modifier: Modifier = Modifier) {
             drawLine(color, point(x1, y1), point(x2, y2), unit * 2f, StrokeCap.Round)
         }
         when (icon) {
+            LanternIcon.Restart -> {
+                drawArc(color, -86f, 304f, false, point(4f, 4f),
+                    androidx.compose.ui.geometry.Size(16f * unit, 16f * unit),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.6f * unit, cap = StrokeCap.Round))
+                line(4.5f, 3f, 4.5f, 8.5f)
+                line(4.5f, 8.5f, 10f, 8.5f)
+            }
             LanternIcon.Back -> {
                 line(20f, 12f, 4f, 12f)
                 line(4f, 12f, 11f, 5f)

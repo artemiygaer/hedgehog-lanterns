@@ -3,7 +3,7 @@ package io.github.artemiygaer.hedgehog.letters
 import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
 import kotlin.random.Random
 
-/** Считаем разные прогулки, даже если одна буква попалась в них несколько раз. */
+/** Различаем успешные прогулки, даже если в каждой буква встретилась несколько раз. */
 data class LetterRecall(val lastWalk: Int, val cleanWalks: Int)
 
 data class FireflyProgress(
@@ -12,59 +12,94 @@ data class FireflyProgress(
     val step: Int = 0,
     val recall: Map<Letter, LetterRecall> = emptyMap(),
     val revisit: Set<Letter> = emptySet(),
+    val failures: Int = 0,
+    val lastPath: String = "",
 ) {
+    val round: Int
+        get() = walks + failures
+
     val toRepeat: List<Letter>
         get() = Letter.entries.filter { it in revisit || recall[it]?.cleanWalks == 0 }
 
-    // Не меняем набор посреди прогулки, даже после выхода из приложения.
-    fun plan(focus: Letter? = null, random: Random = Random.Default): String {
+    fun plan(
+        focus: Letter? = null,
+        random: Random = Random.Default,
+        previous: String = lastPath,
+    ): String {
         if (path.isNotEmpty()) return path
         val order = LetterCourse.lessons.flatMap { it.introduction }
         val byAge =
-            order.filter { it in recall || it in revisit }.sortedBy { recall[it]?.lastWalk ?: 0 }
-        val weak = byAge.filter { it in revisit || recall[it]?.cleanWalks == 0 }
+            order
+                .filter { it in recall || it in revisit }
+                .shuffled(random)
+                .sortedBy { recall[it]?.lastWalk ?: 0 }
+        val due = toRepeat.toSet()
+        val weak = byAge.filter { it in due }
         val recent = byAge.filter { recall[it]?.cleanWalks == 1 }
-        val fresh = order.filter { it !in byAge }
+        // Знакомимся с буквами небольшими группами. Последнюю в группе не пропускаем.
+        val fresh = order.filterNot { it in byAge }.chunked(6).flatMap { it.shuffled(random) }
+        val count = if (walks == 0) 2 else 3
         val pool = linkedSetOf<Letter>()
         if (focus != null) pool.add(focus)
-        if (byAge.isEmpty()) {
-            pool.addAll(fresh.filterNot { it == focus }.take(2 - pool.size))
-        } else {
-            // После трудного раунда повторяем знакомое, не застревая на одном наборе.
-            if (weak.size < 2 || walks % 2 == 0) fresh.firstOrNull()?.let { pool.add(it) }
-            pool.addAll(weak + recent + byAge)
+        if (weak.isNotEmpty()) pool.add(weak.first())
+        if (weak.size < 2 || round % 2 == 0) fresh.firstOrNull()?.let { pool.add(it) }
+        pool.addAll(weak + recent + byAge + fresh)
+        val chosen = pool.take(count).toMutableList()
+        if (chosen.all { it.glyph in previous }) {
+            chosen[chosen.lastIndex] = pool.first { it.glyph !in previous }
         }
-        val selected = pool.take(3)
-        val a = selected[0]
-        val b = selected[1]
-        val c = selected.getOrNull(2)
+        // В азбуке выбранная буква идёт первой. В обычной игре порядок меняется.
+        if (focus == null) chosen.shuffle(random)
+        val (a, b) = chosen
+        val c = chosen.getOrNull(2)
         val targets =
             when {
                 c == null -> listOf(a, b, a, b, a)
-                random.nextBoolean() -> listOf(a, b, c, a, b)
-                else -> listOf(a, b, a, c, b)
+                else ->
+                    listOf(
+                            listOf(a, b, c, a, b),
+                            listOf(a, b, a, c, b),
+                            listOf(a, b, c, b, a),
+                            listOf(a, b, c, a, c),
+                            listOf(a, b, a, c, a),
+                        )
+                        .random(random)
             }
         return targets.joinToString("") { it.glyph }
     }
 
+    /** Ответ записывается один раз. В зачёт идут только пять верных ответов подряд. */
     fun record(round: Int, route: String, index: Int, outcome: AnswerOutcome): FireflyProgress {
-        if (round != walks || step != index || (path.isNotEmpty() && path != route)) return this
+        if (round != this.round || step != index || (path.isNotEmpty() && path != route))
+            return this
         require(route.length == STEPS && index in route.indices)
-        val letter = target(route, index)
-        val old = recall[letter]
-        val count =
-            when {
-                outcome != AnswerOutcome.Independent -> 0
-                old?.lastWalk == walks + 1 -> old.cleanWalks
-                else -> minOf(2, (old?.cleanWalks ?: 0) + 1)
+        if (outcome != AnswerOutcome.Independent) {
+            val missed = target(route, index)
+            return copy(
+                path = "",
+                step = 0,
+                failures = failures + 1,
+                lastPath = route,
+                recall = recall + (missed to LetterRecall(round + 1, 0)),
+                revisit = revisit + missed,
+            )
+        }
+        if (index < route.lastIndex) return copy(path = route, step = index + 1)
+        val letters = group(route)
+        val updates =
+            letters.associateWith {
+                val old = recall[it]
+                // В версии 0.5.1 часть ответов могла быть зачтена ещё до конца прогулки.
+                if (old?.lastWalk == round + 1) old
+                else LetterRecall(round + 1, minOf(2, (old?.cleanWalks ?: 0) + 1))
             }
-        val complete = index == route.lastIndex
-        return FireflyProgress(
-            walks = if (complete) walks + 1 else walks,
-            path = if (complete) "" else route,
-            step = if (complete) 0 else index + 1,
-            recall = recall + (letter to LetterRecall(walks + 1, count)),
-            revisit = revisit - letter,
+        return copy(
+            walks = walks + 1,
+            step = 0,
+            path = "",
+            lastPath = route,
+            recall = recall + updates,
+            revisit = revisit - letters.toSet(),
         )
     }
 

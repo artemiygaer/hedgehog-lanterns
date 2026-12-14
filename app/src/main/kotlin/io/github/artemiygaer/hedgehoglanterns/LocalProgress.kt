@@ -23,6 +23,8 @@ internal val Context.gameData by preferencesDataStore(name = "game_progress")
 private val effectsKey = booleanPreferencesKey("effects")
 private val fullRouteKey = booleanPreferencesKey("river_full")
 private val homeWalks = intPreferencesKey("home_walks")
+private val homeFailures = intPreferencesKey("home_failures")
+private val homePrevious = stringPreferencesKey("home_previous")
 private val homePath = stringPreferencesKey("home_path")
 private val homeStep = intPreferencesKey("home_step")
 private val revisit = stringPreferencesKey("home_review")
@@ -90,6 +92,8 @@ internal class LocalProgress(context: Context, private val lessons: List<LessonC
     private fun Preferences.fireflies() =
         FireflyProgress(
             walks = this[homeWalks] ?: 0,
+            failures = this[homeFailures] ?: 0,
+            lastPath = this[homePrevious].orEmpty(),
             path = this[homePath].orEmpty(),
             step = this[homeStep] ?: 0,
             recall =
@@ -111,11 +115,14 @@ internal class LocalProgress(context: Context, private val lessons: List<LessonC
             val current = prefs.fireflies()
             val next = current.record(round, path, step, result)
             if (next == current) return@edit
-            val letter = FireflyProgress.target(path, step)
-            val mark = next.recall.getValue(letter)
-            prefs[key(letter.id, "walk")] = mark.lastWalk
-            prefs[key(letter.id, "clean")] = mark.cleanWalks
+            for ((letter, mark) in next.recall) {
+                if (current.recall[letter] == mark) continue
+                prefs[key(letter.id, "walk")] = mark.lastWalk
+                prefs[key(letter.id, "clean")] = mark.cleanWalks
+            }
             prefs[homeWalks] = next.walks
+            prefs[homeFailures] = next.failures
+            prefs[homePrevious] = next.lastPath
             prefs[homePath] = next.path
             prefs[homeStep] = next.step
             prefs[revisit] = next.revisit.joinToString("") { it.glyph }

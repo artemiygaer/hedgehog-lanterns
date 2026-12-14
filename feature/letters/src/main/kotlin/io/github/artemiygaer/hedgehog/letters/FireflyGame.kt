@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -21,15 +22,17 @@ import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.design.*
 import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 private val praise =
     listOf(
-        LetterVoice.HomeOne,
-        LetterVoice.HomeTwo,
-        LetterVoice.HomeThree,
-        LetterVoice.HomeFour,
-        LetterVoice.HomeEnd,
+        listOf(LetterVoice.HomeFly),
+        listOf(LetterVoice.HomePair, LetterVoice.HomeTwo),
+        listOf(LetterVoice.HomeTrio, LetterVoice.HomeThree),
+        listOf(LetterVoice.HomeNear, LetterVoice.HomeFour),
+        listOf(LetterVoice.HomeCheer),
     )
+private val cheers = listOf("Первый огонёк!", "Уже два!", "Здорово! Три!", "Ещё один!", "Мы дома!")
 private val lights =
     listOf(
         LetterEffect.Spark,
@@ -46,6 +49,7 @@ fun FireflyGame(
     speech: SpeechPlayer,
     effects: Boolean,
     saving: Boolean,
+    roundSaved: Boolean,
     onRecord: (Int, AnswerOutcome) -> Unit,
     onBack: () -> Unit,
     onAgain: () -> Unit,
@@ -63,17 +67,22 @@ fun FireflyGame(
     var step by rememberSaveable { mutableIntStateOf(start) }
     var answered by rememberSaveable(step) { mutableStateOf(false) }
     var advance by rememberSaveable(step) { mutableStateOf(false) }
-    var errors by rememberSaveable(step) { mutableIntStateOf(0) }
-    var helped by rememberSaveable(step) { mutableStateOf(false) }
+    var reactionShown by remember(step) { mutableStateOf(false) }
+    var failed by rememberSaveable(step) { mutableStateOf(false) }
+    var replay by rememberSaveable { mutableStateOf(false) }
     val target = FireflyProgress.target(path, step)
     val seed = rememberSaveable(step) { Random.nextInt() }
-    val choices = remember(step, seed) { group.shuffled(Random(seed)) }
+    val choices =
+        remember(step, seed, meet) { group.shuffled(Random(if (meet) seed.inv() else seed)) }
     val finished = answered && step == path.lastIndex
     val lit = step + if (answered) 1 else 0
     val speaking by speech.speaking.collectAsState()
     val playing by speech.playing.collectAsState()
     val config = LocalConfiguration.current
     val compact = config.screenHeightDp < 670 || config.fontScale > 1.15f
+    val trailHeight =
+        if (compact) 184.dp
+        else minOf(320.dp, (minOf(540.dp, config.screenWidthDp.dp) - 32.dp) / 1.48f)
     fun listen(letter: Letter) =
         speech.playSample(letter.soundClip, example = letter.wordClip) {
             if (answered && !finished) advance = true
@@ -81,67 +90,71 @@ fun FireflyGame(
     fun introduce(intro: LetterVoice) {
         speech.introduce(
             intro.clip,
-            group.map { it.soundClip to it.wordClip },
+            choices.map { it.soundClip to it.wordClip },
             LetterVoice.Arrow.clip,
         )
     }
-    fun prompt(withExample: Boolean = true) {
+    fun prompt() {
         when {
-            finished -> speech.play(LetterVoice.HomeEnd.clip)
+            failed -> speech.play(LetterVoice.HomeRetry.clip)
+            finished -> speech.play(LetterVoice.HomeCheer.clip)
             answered -> listen(target)
             meet -> introduce(LetterVoice.HomeMeet)
             else -> {
-                val line =
-                    when {
-                        helped -> LetterVoice.Hint
-                        errors > 0 -> LetterVoice.HomeAgain
-                        step % 2 == 0 -> LetterVoice.HomeFind
-                        else -> LetterVoice.HomeShow
-                    }
+                val line = if (step % 2 == 0) LetterVoice.HomeFind else LetterVoice.HomeShow
                 speech.playSample(
                     if (target.sign) target.nameClip else target.soundClip,
                     before = line.clip,
-                    example = target.wordClip.takeIf { withExample },
                 )
             }
         }
     }
 
-    LaunchedEffect(step, meet, answered) {
-        if (meet) introduce(LetterVoice.HomeStart)
-        else if (!answered) {
-            // Повторная встреча проверяет узнавание без привычного слова.
-            prompt(
-                withExample =
-                    target.sign || path.indexOf(path[step]) == step || helped || errors > 0
-            )
-        } else {
-            speech.celebrate(lights[step].clip.takeIf { effects }, praise[step].clip) {
-                if (!finished) advance = true
+    LaunchedEffect(step, meet, answered, failed) {
+        when {
+            failed -> speech.play(LetterVoice.HomeAgain.clip)
+            meet -> introduce(LetterVoice.HomeStart)
+            !answered -> prompt()
+            else -> {
+                val line = praise[step].random(Random(seed))
+                speech.celebrate(lights[step].clip.takeIf { effects }, line.clip) {
+                    if (!finished) advance = true
+                }
             }
         }
     }
-    LaunchedEffect(advance, saving) {
-        if (advance && !saving && !finished) {
+    LaunchedEffect(replay, saving, roundSaved) { if (replay && !saving && roundSaved) onAgain() }
+    LaunchedEffect(answered) {
+        // Если звуковые эффекты отключены, короткая похвала заканчивается раньше прыжка.
+        if (answered && !finished) {
+            delay(if (step == 3) 2520L else 2020L)
+            reactionShown = true
+        }
+    }
+    LaunchedEffect(advance, saving, reactionShown) {
+        if (advance && reactionShown && !saving && !finished) {
             speech.stop()
             step++
         }
     }
 
     fun choose(letter: Letter) {
-        if (answered || meet) return
+        if (answered || failed || meet || saving) return
         if (letter != target) {
-            errors++
-            if (errors >= 2) helped = true
-            prompt()
+            failed = true
+            onRecord(step, AnswerOutcome.Retry)
             return
         }
         answered = true
-        onRecord(step, Attempt(errors, helped).outcome())
+        onRecord(step, AnswerOutcome.Independent)
     }
 
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        // Резервируем место для двух кнопок на финише, чтобы тропа не прыгала при ответе.
+        modifier
+            .heightIn(min = trailHeight + if (compact) 368.dp else 425.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 15.dp),
     ) {
@@ -161,23 +174,40 @@ fun FireflyGame(
             lit,
             path.length,
             speaking,
-            { prompt() },
-            Modifier.fillMaxWidth()
-                .heightIn(max = if (compact) 158.dp else 286.dp)
-                .aspectRatio(1.82f),
+            onListen = {
+                if (finished)
+                    speech.celebrate(
+                        LetterEffect.Light.clip.takeIf { effects },
+                        LetterVoice.HomeHighFive.clip,
+                        afterPlaying = LetterVoice.HomeCheer.clip,
+                    )
+                else if (!answered) prompt()
+            },
+            failed = failed,
+            celebrating = answered,
+            onSpark = { if (effects) speech.playEffectIfIdle(LetterEffect.Glide.clip) },
+            modifier = Modifier.fillMaxWidth().height(trailHeight),
         )
         Text(
             when {
-                finished -> "Мы дома!"
+                failed -> "Начнём сначала?"
                 meet -> "Слушай и повторяй"
-                answered -> "Получилось!"
-                helped -> "Буква светится"
-                errors > 0 -> "Послушай ещё раз"
+                answered -> cheers[step]
                 else -> "Найди букву"
             },
             style = MaterialTheme.typography.headlineMedium,
-            color = if (answered || helped) ForestColors.Amber else ForestColors.Cream,
+            color = if (answered) ForestColors.Amber else ForestColors.Cream,
         )
+        if (failed) {
+            LanternButton(
+                "Начать заново",
+                { replay = true },
+                enabled = !replay,
+                trailing = LanternIcon.Restart,
+            )
+            LanternButton("К лесной тропе", onBack, secondary = true, trailing = LanternIcon.Back)
+            return@Column
+        }
         if (answered && !finished) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -200,21 +230,24 @@ fun FireflyGame(
                             else append(ch)
                         }
                     },
-                    fontSize = 30.sp,
+                    modifier = Modifier.widthIn(min = 124.dp),
+                    fontSize = (30 / LocalDensity.current.fontScale).sp,
+                    lineHeight = (34 / LocalDensity.current.fontScale).sp,
+                    softWrap = false,
+                    maxLines = 1,
                     fontWeight = FontWeight.Bold,
                 )
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (letter in if (meet || finished) group else choices) {
+                for (letter in choices) {
                     val playingLetter =
                         playing?.first == letter.soundClip || playing?.first == letter.wordClip
                     LetterTile(
                         letter.glyph,
                         Modifier.weight(1f),
                         limit = if (compact) 96.dp else 124.dp,
-                        highlighted =
-                            if (meet || finished) playingLetter else helped && letter == target,
+                        highlighted = (meet || finished) && playingLetter,
                         marker = if (meet || finished) LanternIcon.Sound else null,
                     ) {
                         if (meet || finished) listen(letter) else choose(letter)
@@ -227,8 +260,8 @@ fun FireflyGame(
                 LanternButton("К лесной тропе", onBack, trailing = LanternIcon.Play)
                 LanternButton(
                     "Ещё прогулка",
-                    onAgain,
-                    enabled = !saving,
+                    { replay = true },
+                    enabled = !replay,
                     secondary = true,
                     trailing = LanternIcon.Play,
                 )
@@ -245,19 +278,12 @@ fun FireflyGame(
             answered ->
                 LanternButton(
                     "Дальше",
-                    { advance = true },
-                    enabled = !advance,
-                    trailing = LanternIcon.Play,
-                )
-            else ->
-                RoundControl(
-                    LanternIcon.Hint,
-                    "Подсказка",
                     {
-                        helped = true
-                        prompt()
+                        reactionShown = true
+                        advance = true
                     },
-                    highlighted = true,
+                    enabled = !advance || !reactionShown,
+                    trailing = LanternIcon.Play,
                 )
         }
     }

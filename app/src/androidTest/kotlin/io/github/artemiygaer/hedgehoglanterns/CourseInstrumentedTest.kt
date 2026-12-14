@@ -240,6 +240,13 @@ class CourseInstrumentedTest {
         waitFor(By.text("Найди букву"))
         waitFor(By.text("Огоньки · 1 из 5"))
         capture("home-resumed")
+        check(!device.hasObject(By.desc("Подсказка")))
+        click(By.text("А"))
+        waitFor(By.desc("Грустный ёжик"))
+        capture("home-retry")
+        click(By.text("Начать заново"))
+        waitFor(By.text("Огоньки · 0 из 5"))
+        waitFor(By.text("Слушай и повторяй"))
         device.pressBack()
         waitFor(By.text("Лесная тропа"))
     }

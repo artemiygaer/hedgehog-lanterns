@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -82,11 +84,25 @@ class GameFlowTest {
     private fun capture(name: String, vararg labels: String) {
         ui.waitForIdle()
         val regions =
-            labels.associateWith {
-                ui.onNodeWithText(it, useUnmergedTree = true)
-                    .assertIsDisplayed()
-                    .fetchSemanticsNode()
-                    .boundsInRoot
+            labels.associateWith { label ->
+                val node = ui.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+                val bounds = node.fetchSemanticsNode().boundsInRoot
+                // У центрированной надписи Text может занимать всю ширину планшета.
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val layout = layouts.single()
+                val lines = 0 until layout.lineCount
+                // У строки с переносом по ширине содержимого родитель мог уже
+                // центрировать Text. Не выходим за пределы его видимой области.
+                val width = lines.maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
+                if (width >= bounds.width - 1f) bounds
+                else
+                    bounds
+                        .copy(
+                            left = bounds.left + lines.minOf { layout.getLineLeft(it) },
+                            right = bounds.left + lines.maxOf { layout.getLineRight(it) },
+                        )
+                        .intersect(bounds)
             }
         ui.runOnIdle {
             val view = ui.activity.window.decorView

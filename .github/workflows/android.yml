@@ -31,13 +31,26 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      # Robolectric загружает образы Android отдельно от кэша Gradle.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
       - name: Предоставить эмулятору KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Собрать APK, проверить unit-тесты и lint
-        run: ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest :core:learning:test lintDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          tasks=(--no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest :core:learning:test lintDebug)
+          if ! ./gradlew "${tasks[@]}" 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+            # Только при сбое загрузки образа повторяем те же проверки через второй адрес Maven Central.
+            grep -q 'MavenArtifactFetcher.java' "$RUNNER_TEMP/gradle.log" || exit 1
+            JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2" ./gradlew "${tasks[@]}"
+          fi
       - name: Пройти курс на эмуляторе
         uses: reactivecircus/android-emulator-runner@v2
         with:

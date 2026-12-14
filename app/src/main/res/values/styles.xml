@@ -1,9 +1,10 @@
 <resources>
-    <style name="Theme.Lanterns" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="LanternsBase" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">#152E30</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:navigationBarColor">#152E30</item>
         <item name="android:colorAccent">#FFD479</item>
     </style>
+    <style name="Theme.Lanterns" parent="LanternsBase" />
 </resources>

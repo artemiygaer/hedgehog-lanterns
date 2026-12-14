@@ -1,6 +1,17 @@
 package io.github.artemiygaer.hedgehog.letters
 
 enum class LetterVoice(private val id: String) {
+    HomeWelcome("home_welcome"),
+    HomeStart("home_start"),
+    HomeMeet("home_meet"),
+    HomeFind("home_find"),
+    HomeShow("home_show"),
+    HomeAgain("home_again"),
+    HomeOne("home_one"),
+    HomeTwo("home_two"),
+    HomeThree("home_three"),
+    HomeFour("home_four"),
+    HomeEnd("home_end"),
     Intro("intro"),
     Arrow("arrow"),
     FindLetter("find_letter"),

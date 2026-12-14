@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +38,7 @@ import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
 import io.github.artemiygaer.hedgehog.learning.LessonCard
 import io.github.artemiygaer.hedgehog.letters.readAlphabet
 import io.github.artemiygaer.hedgehog.design.ForestBackdrop
+import io.github.artemiygaer.hedgehog.design.ForestColors
 import io.github.artemiygaer.hedgehog.design.LanternTheme
 import io.github.artemiygaer.hedgehog.letters.LetterCourse
 import io.github.artemiygaer.hedgehog.letters.AlphabetScreen
@@ -44,6 +46,8 @@ import io.github.artemiygaer.hedgehog.letters.LetterGame
 import io.github.artemiygaer.hedgehog.letters.LetterRewards
 import io.github.artemiygaer.hedgehog.letters.LetterEffect
 import io.github.artemiygaer.hedgehog.letters.LetterVoice
+import io.github.artemiygaer.hedgehog.letters.Letter
+import io.github.artemiygaer.hedgehog.letters.FireflyGame
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -78,6 +82,8 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
     var rewardId by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var alphabet by rememberSaveable { mutableStateOf(false) }
+    var walk by rememberSaveable { mutableStateOf<String?>(null) }
+    var walkNumber by rememberSaveable { mutableIntStateOf(0) }
     var practice by rememberSaveable { mutableStateOf<String?>(null) }
     var river by rememberSaveable { mutableStateOf(false) }
     var full by rememberSaveable { mutableStateOf(true) }
@@ -100,6 +106,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
         rewardId = null
         settings = false
         alphabet = false
+        walk = null
         river = false
     }
 
@@ -118,7 +125,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
         outcome = result
         pending = index
     }
-    BackHandler(enabled = lessonId != null || rewardId != null || settings || alphabet || river) { back() }
+    BackHandler(enabled = lessonId != null || rewardId != null || settings || alphabet || river || walk != null) { back() }
     val current = progress
     Box(Modifier.fillMaxSize()) {
         ForestBackdrop(Modifier.fillMaxSize())
@@ -141,11 +148,25 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
             val chapter = RiverCourse.chapters.firstOrNull { it.id == lessonId }
             val card = lesson?.card ?: chapter?.card
             val saving = pending != null
+            val path = walk
+            fun startWalk(focus: Letter? = null) {
+                speech.stop()
+                alphabet = false
+                walkNumber = current.home.walks
+                walk = current.home.plan(focus)
+            }
             LaunchedEffect(pending, saveFailed) {
                 val index = pending ?: return@LaunchedEffect
-                if (card != null && !saveFailed) {
+                if (!saveFailed) {
                     try {
-                        prog.record(card, index, outcome, practice)
+                        if (path != null) {
+                            prog.recordWalk(walkNumber, path, index, outcome)
+                        } else if (card != null) {
+                            val step = chapter?.steps?.get(index)
+                            val target = lesson?.tasks?.get(index)?.target
+                                ?: if (step?.kind == Kind.Letter) Letter.entries.find { it.glyph == step.text } else null
+                            prog.record(card, index, outcome, practice, target)
+                        }
                         pending = null
                         if (leaving) {
                             leaving = false
@@ -161,6 +182,12 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                 carried or LetterRewards.earnedForLesson(index, current[card.id].completedTasks)
             }
             when {
+                path != null -> key(walkNumber, path) {
+                    FireflyGame(
+                        path, current.home.step, speech, current.effects, saving,
+                        ::record, ::back, { startWalk() }, body,
+                    )
+                }
                 chapter != null -> key(chapter.id) {
                     val letters = remember {
                         context.assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
@@ -191,7 +218,8 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     playThrough = continuous
                     open(selected.card)
                 }, body)
-                alphabet -> AlphabetScreen(speech, onBack = { map() }, modifier = body)
+                alphabet -> AlphabetScreen(speech, onBack = { map() }, modifier = body,
+                    onPractice = if (current.home.step == 0) ::startWalk else null)
                 settings -> ParentScreen(
                     cards, current, onBack = { map() },
                     onEffects = { enabled ->
@@ -237,13 +265,14 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     LaunchedEffect(Unit) {
                         if (!welcomed) {
                             welcomed = true
-                            speech.play(LetterVoice.Welcome.clip)
+                            speech.play(LetterVoice.HomeWelcome.clip)
                         }
                     }
                     CourseMap(
                         lessons = cards,
                         progress = current,
                         onOpen = ::open,
+                        onWalk = { startWalk() },
                         onRiver = {
                             speech.stop()
                             full = current.fullRoute
@@ -257,7 +286,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                             speech.stop()
                             alphabet = true
                         },
-                        onListen = { speech.play(LetterVoice.Welcome.clip) },
+                        onListen = { speech.play(LetterVoice.HomeWelcome.clip) },
                         onHedgehog = { speech.play(LetterVoice.Greeting.clip) },
                         speaking = speaking,
                         modifier = body,
@@ -267,20 +296,22 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
             }
             if (saveFailed) {
                 AlertDialog(onDismissRequest = {},
+                    containerColor = ForestColors.Pine,
                     title = { Text("Не удалось сохранить ответ") },
                     text = { Text("Повтори сохранение или вернись на карту без этого ответа.") },
-                    confirmButton = { TextButton(onClick = { saveFailed = false }) { Text("Сохранить") } },
+                    confirmButton = { TextButton(onClick = { saveFailed = false }) { Text("Сохранить", color = ForestColors.Cream) } },
                     dismissButton = { TextButton(onClick = {
                         pending = null
                         leaving = false
                         saveFailed = false
                         map()
-                    }) { Text("На карту") } })
+                    }) { Text("На карту", color = ForestColors.Cream) } })
             } else if (audioFailed) {
                 AlertDialog(onDismissRequest = { speech.stop() },
+                    containerColor = ForestColors.Pine,
                     title = { Text("Звук прервался") },
-                    confirmButton = { TextButton(onClick = { speech.retry() }) { Text("Послушать снова") } },
-                    dismissButton = { TextButton(onClick = { speech.stop() }) { Text("Закрыть") } })
+                    confirmButton = { TextButton(onClick = { speech.retry() }) { Text("Послушать снова", color = ForestColors.Cream) } },
+                    dismissButton = { TextButton(onClick = { speech.stop() }) { Text("Закрыть", color = ForestColors.Cream) } })
             }
         }
     }

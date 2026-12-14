@@ -10,6 +10,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
 import io.github.artemiygaer.hedgehog.learning.LessonCard
 import io.github.artemiygaer.hedgehog.learning.LessonProgress
+import io.github.artemiygaer.hedgehog.letters.FireflyProgress
+import io.github.artemiygaer.hedgehog.letters.Letter
+import io.github.artemiygaer.hedgehog.letters.LetterRecall
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,12 +22,17 @@ import kotlinx.coroutines.flow.retryWhen
 internal val Context.gameData by preferencesDataStore(name = "game_progress")
 private val effectsKey = booleanPreferencesKey("effects")
 private val fullRouteKey = booleanPreferencesKey("river_full")
+private val homeWalks = intPreferencesKey("home_walks")
+private val homePath = stringPreferencesKey("home_path")
+private val homeStep = intPreferencesKey("home_step")
+private val revisit = stringPreferencesKey("home_review")
 
 internal data class CourseProgress(
     val lessons: Map<String, LessonProgress>,
     val effects: Boolean,
     val practice: Map<String, LessonProgress>,
     val fullRoute: Boolean,
+    val home: FireflyProgress,
 ) {
     operator fun get(id: String): LessonProgress = lessons[id] ?: LessonProgress()
 }
@@ -47,6 +55,7 @@ internal class LocalProgress(context: Context, private val lessons: List<LessonC
                     preferences[effectsKey] ?: true,
                     lessons.associate { it.id to preferences.lesson("practice_" + it.id) },
                     preferences[fullRouteKey] ?: true,
+                    preferences.fireflies(),
                 )
             }
 
@@ -55,6 +64,7 @@ internal class LocalProgress(context: Context, private val lessons: List<LessonC
         taskIndex: Int,
         outcome: AnswerOutcome,
         practiceId: String?,
+        letter: Letter? = null,
     ) {
         require(taskIndex in 0 until lesson.taskCount)
         store.edit { preferences ->
@@ -69,7 +79,46 @@ internal class LocalProgress(context: Context, private val lessons: List<LessonC
                 preferences[key(id, "independent")] = next.independent
                 preferences[key(id, "retried")] = next.retried
                 preferences[key(id, "guided")] = next.guided
+                if (letter != null && outcome != AnswerOutcome.Independent) {
+                    val due = preferences[revisit].orEmpty()
+                    if (letter.glyph !in due) preferences[revisit] = due + letter.glyph
+                }
             }
+        }
+    }
+
+    private fun Preferences.fireflies() =
+        FireflyProgress(
+            walks = this[homeWalks] ?: 0,
+            path = this[homePath].orEmpty(),
+            step = this[homeStep] ?: 0,
+            recall =
+                buildMap {
+                    for (letter in Letter.entries) {
+                        val last = this@fireflies[key(letter.id, "walk")] ?: continue
+                        put(
+                            letter,
+                            LetterRecall(last, this@fireflies[key(letter.id, "clean")] ?: 0),
+                        )
+                    }
+                },
+            revisit =
+                Letter.entries.filterTo(mutableSetOf()) { it.glyph in this[revisit].orEmpty() },
+        )
+
+    suspend fun recordWalk(round: Int, path: String, step: Int, result: AnswerOutcome) {
+        store.edit { prefs ->
+            val current = prefs.fireflies()
+            val next = current.record(round, path, step, result)
+            if (next == current) return@edit
+            val letter = FireflyProgress.target(path, step)
+            val mark = next.recall.getValue(letter)
+            prefs[key(letter.id, "walk")] = mark.lastWalk
+            prefs[key(letter.id, "clean")] = mark.cleanWalks
+            prefs[homeWalks] = next.walks
+            prefs[homePath] = next.path
+            prefs[homeStep] = next.step
+            prefs[revisit] = next.revisit.joinToString("") { it.glyph }
         }
     }
 

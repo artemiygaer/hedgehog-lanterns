@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -64,16 +65,20 @@ fun LanternButton(
         modifier = modifier.fillMaxWidth().heightIn(min = 60.dp),
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (secondary) ForestColors.Mint else ForestColors.Amber,
+            containerColor = if (secondary) ForestColors.ButtonMint else ForestColors.ButtonAmber,
             contentColor = ForestColors.Ink,
+            disabledContainerColor = ForestColors.ButtonDisabled,
+            disabledContentColor = ForestColors.Ink,
         ),
     ) {
         if (trailing == null) {
-            Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(label, Modifier.fillMaxWidth(), color = ForestColors.Ink,
+                fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.size(20.dp))
-                Text(label, Modifier.weight(1f), textAlign = TextAlign.Center)
+                Text(label, Modifier.weight(1f), color = ForestColors.Ink,
+                    fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                 DrawIcon(trailing, ForestColors.Ink, Modifier.size(20.dp))
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.design.*
@@ -51,7 +52,8 @@ fun RiverMenu(
                     onClick = { setFull(all) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(18.dp),
-                    color = if (full == all) ForestColors.Mint else ForestColors.Pine,
+                    color = if (full == all) ForestColors.ButtonMint else ForestColors.Pine,
+                    contentColor = if (full == all) ForestColors.Ink else ForestColors.Cream,
                 ) {
                     Row(
                         Modifier.heightIn(min = 54.dp),
@@ -62,6 +64,7 @@ fun RiverMenu(
                         Text(
                             if (all) "Все 33" else "Первые 6",
                             color = if (full == all) ForestColors.Ink else ForestColors.Cream,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -88,7 +91,8 @@ fun RiverMenu(
                 onClick = { open(chapter, false) },
                 enabled = available,
                 shape = RoundedCornerShape(18.dp),
-                color = if (next == chapter) ForestColors.Moss else ForestColors.Pine,
+                color = if (next == chapter) ForestColors.ButtonActive else ForestColors.Pine,
+                contentColor = ForestColors.Cream,
             ) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp),
@@ -103,7 +107,7 @@ fun RiverMenu(
                         },
                         if (available) ForestColors.Amber else ForestColors.Leaf,
                     )
-                    Text(chapter.title, Modifier.weight(1f))
+                    Text(chapter.title, Modifier.weight(1f), color = ForestColors.Cream, fontWeight = FontWeight.Bold)
                     Text("$n/$total", color = ForestColors.Mint)
                 }
             }

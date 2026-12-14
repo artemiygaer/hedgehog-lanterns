@@ -33,6 +33,7 @@ import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.design.DrawIcon
 import io.github.artemiygaer.hedgehog.design.ForestColors
 import io.github.artemiygaer.hedgehog.design.LanternIcon
+import io.github.artemiygaer.hedgehog.design.LanternButton
 import io.github.artemiygaer.hedgehog.design.LetterTile
 import io.github.artemiygaer.hedgehog.design.RoundControl
 import java.io.Reader
@@ -61,7 +62,8 @@ fun readAlphabet(reader: Reader): List<AlphabetCard> = reader.readLines().map { 
 }
 
 @Composable
-fun AlphabetScreen(speech: SpeechPlayer, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun AlphabetScreen(speech: SpeechPlayer, onBack: () -> Unit, modifier: Modifier = Modifier,
+                   onPractice: ((Letter) -> Unit)? = null) {
     val assets = LocalContext.current.assets
     val cards = remember(assets) {
         assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
@@ -124,11 +126,17 @@ fun AlphabetScreen(speech: SpeechPlayer, onBack: () -> Unit, modifier: Modifier 
                     else -> "Читаем вместе"
                 }
                 Text(caption, color = ForestColors.Cream)
+                if (onPractice != null) {
+                    LanternButton("Поиграть с «${card.glyph}»", {
+                        onPractice(Letter.entries.single { it.id == card.id })
+                    }, trailing = LanternIcon.Play)
+                }
                 for ((label, path) in card.examples) {
                     Surface(
                         onClick = { speech.playSample(path) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                        color = ForestColors.Mint,
+                        color = ForestColors.ButtonMint,
+                        contentColor = ForestColors.Ink,
                         shape = RoundedCornerShape(18.dp),
                     ) {
                         Row(

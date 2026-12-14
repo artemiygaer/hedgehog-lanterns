@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artemiygaer.hedgehog.design.DrawIcon
+import io.github.artemiygaer.hedgehog.design.Cottage
 import io.github.artemiygaer.hedgehog.design.ForestColors
 import io.github.artemiygaer.hedgehog.design.HedgehogGuide
 import io.github.artemiygaer.hedgehog.design.HedgehogReaction
@@ -50,6 +51,7 @@ internal fun CourseMap(
     lessons: List<LessonCard>,
     progress: CourseProgress,
     onOpen: (LessonCard) -> Unit,
+    onWalk: () -> Unit,
     onRiver: () -> Unit,
     onSettings: () -> Unit,
     onAlphabet: () -> Unit,
@@ -76,13 +78,29 @@ internal fun CourseMap(
             RoundControl(LanternIcon.Sound, "Послушать ёжика", onListen, Modifier.padding(end = 8.dp))
             RoundControl(LanternIcon.Settings, "Для родителей", onSettings)
         }
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(5.dp))
         Hero(speaking, onHedgehog, finds)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(9.dp))
+        Surface(onClick = onWalk, shape = RoundedCornerShape(22.dp),
+            color = ForestColors.ButtonMint, contentColor = ForestColors.Ink) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 74.dp).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Cottage(Modifier.size(54.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Дом светлячков",style = MaterialTheme.typography.titleMedium,color = ForestColors.Ink)
+                    val lit = progress.home.step
+                    Text(if (lit == 0) "Буквы за 5 шагов" else "Огоньки · $lit из 5",
+                        style = MaterialTheme.typography.bodyMedium, color = ForestColors.Ink, fontWeight = FontWeight.Medium)
+                }
+                DrawIcon(LanternIcon.Play, ForestColors.Ink)
+            }
+        }
+        Spacer(Modifier.height(9.dp))
         val route = RiverCourse.route(progress.fullRoute)
         val passed = route.sumOf { progress[it.id].completedTasks }
         val total = route.sumOf { it.steps.size }
-        Surface(onClick = onRiver, shape = RoundedCornerShape(22.dp),color = ForestColors.Amber) {
+        Surface(onClick = onRiver, shape = RoundedCornerShape(22.dp),
+            color = ForestColors.ButtonAmber, contentColor = ForestColors.Ink) {
             Row(Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LanternArt(passed == total, false, Modifier.size(44.dp))
@@ -92,15 +110,16 @@ internal fun CourseMap(
                         0 -> "Буквы, слоги и слова"
                         total -> "Мостик пройден!"
                         else -> "Пройдено $passed из $total"
-                    },style = MaterialTheme.typography.bodyMedium,color = ForestColors.Ink)
+                    }, style = MaterialTheme.typography.bodyMedium, color = ForestColors.Ink, fontWeight = FontWeight.Medium)
                 }
                 DrawIcon(LanternIcon.Play, ForestColors.Ink)
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(9.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Лесная тропа", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = ForestColors.Cream)
-            Surface(onClick = onAlphabet, color = ForestColors.Mint, shape = RoundedCornerShape(16.dp)) {
+            Surface(onClick = onAlphabet, color = ForestColors.ButtonMint,
+                contentColor = ForestColors.Ink, shape = RoundedCornerShape(16.dp)) {
                 Row(
                     Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -135,23 +154,23 @@ internal fun CourseMap(
 private fun Hero(speaking: Boolean, onHedgehog: () -> Unit, finds: Int) {
     val shape = RoundedCornerShape(29.dp)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 195.dp)
+        Modifier.fillMaxWidth().heightIn(min = 124.dp)
             .background(Brush.linearGradient(listOf(ForestColors.Pine, ColorTeal)), shape)
             .border(1.dp, ForestColors.Leaf.copy(alpha = 0.3f), shape),
     ) {
-        Column(Modifier.fillMaxWidth(0.66f).padding(start = 18.dp, top = 23.dp, bottom = 20.dp)) {
+        Column(Modifier.fillMaxWidth(0.64f).padding(start = 14.dp, top = 17.dp, bottom = 14.dp)) {
             Text(
                 "Фонарики\nдля ёжика",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 color = ForestColors.Cream,
             )
-            Spacer(Modifier.height(11.dp))
-            Text("Первые слова", style = MaterialTheme.typography.bodyMedium, color = ForestColors.Mint)
+            Spacer(Modifier.height(6.dp))
+            Text("Буквы и чтение", style = MaterialTheme.typography.bodyMedium, color = ForestColors.Mint)
         }
         HedgehogGuide(
             speaking, onHedgehog,
             Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 7.dp)
-                .fillMaxWidth(0.52f).height(144.dp),
+                .fillMaxWidth(0.46f).height(116.dp),
             finds = finds,
         )
     }
@@ -176,7 +195,8 @@ private fun LessonTile(
     Surface(
         onClick = onClick,
         enabled = open,
-        color = if (current) ForestColors.Moss else ForestColors.Pine,
+        color = if (current) ForestColors.ButtonActive else ForestColors.Pine,
+        contentColor = ForestColors.Cream,
         shape = shape,
         modifier = Modifier.fillMaxWidth().heightIn(min = 67.dp)
             .border(1.dp, ForestColors.Leaf.copy(alpha = if (current) 0.55f else 0.22f), shape)
@@ -275,6 +295,22 @@ internal fun ParentScreen(
             Stat("С первой попытки", stats.sumOf { it.independent })
             Stat("После повторной попытки", stats.sumOf { it.retried })
             Stat("С подсказкой", stats.sumOf { it.guided })
+        }
+        Text("Дом светлячков", style = MaterialTheme.typography.titleMedium)
+        SettingsPanel {
+            val home = progress.home
+            Text("Завершено прогулок · ${home.walks}")
+            val repeat = home.toRepeat
+            val known = home.recall.filter { (letter, mark) ->
+                mark.cleanWalks >= 2 && letter !in repeat
+            }.keys
+            Text("Узнал с первой попытки в двух прогулках · ${known.size} из 33")
+            if (known.isNotEmpty()) Text(known.joinToString("  ") { it.glyph }, color = ForestColors.Mint)
+            if (repeat.isNotEmpty()) {
+                Text("Повторить · " + repeat.joinToString("  ") { it.glyph }, color = ForestColors.Amber)
+            }
+            Text("После ошибки или подсказки буква возвращается в игру. Для отдельной тренировки выберите её в азбуке между прогулками.",
+                style = MaterialTheme.typography.bodyMedium)
         }
         val repeats = lessons.mapNotNull { progress.practice[it.id] }
         if (repeats.any { it.completedTasks > 0 }) {

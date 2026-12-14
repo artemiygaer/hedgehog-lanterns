@@ -346,7 +346,7 @@ fun LetterGame(
                     modifier = Modifier.heightIn(min = 52.dp),
                 ) {
                     DrawIcon(LanternIcon.Hint, ForestColors.Amber, Modifier.padding(end = 7.dp))
-                    Text("Подсказка")
+                    Text("Подсказка", color = ForestColors.Amber)
                 }
             }
         }

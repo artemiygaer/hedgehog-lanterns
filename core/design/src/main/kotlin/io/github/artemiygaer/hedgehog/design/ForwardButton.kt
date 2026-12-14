@@ -48,10 +48,9 @@ internal fun ForwardButton(
         }
     }
     val edge = if (enabled) Color(0xFF178553) else ForestColors.Pine
-    val ink = Color(0xFF083B2B)
     val fill =
-        if (enabled) listOf(Color(0xFFA8FA89), Color(0xFF54DE87))
-        else listOf(ForestColors.Leaf, ForestColors.Leaf)
+        if (enabled) listOf(ForestColors.ForwardTop, ForestColors.ForwardBottom)
+        else listOf(ForestColors.ButtonDisabled, ForestColors.ButtonDisabled)
     Box(
         modifier
             .fillMaxWidth()
@@ -78,7 +77,7 @@ internal fun ForwardButton(
             Text(
                 label,
                 Modifier.weight(1f, fill = false),
-                color = ink,
+                color = ForestColors.Ink,
                 fontSize = 19.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -90,7 +89,7 @@ internal fun ForwardButton(
             ) {
                 drawCircle(Color(0xFFFFFCE8))
                 val u = size.minDimension / 50f
-                val green = Color(0xFF087744)
+                val green = Color(0xFF065D35)
                 fun line(a: Float, b: Float, x: Float, y: Float) =
                     drawLine(
                         green,

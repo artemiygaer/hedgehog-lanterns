@@ -1,0 +1,6 @@
+<resources>
+    <!-- Палитра Compose уже тёмная. Не перекрашиваем отдельно текст и фон кнопок. -->
+    <style name="Theme.Lanterns" parent="LanternsBase">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

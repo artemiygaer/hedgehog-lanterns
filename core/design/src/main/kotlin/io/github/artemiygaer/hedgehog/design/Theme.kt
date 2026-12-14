@@ -22,7 +22,13 @@ object ForestColors {
     val Amber = Color(0xFFFFCF78)
     val Peach = Color(0xFFF4AE80)
     val Berry = Color(0xFFE9ACC3)
-    val Ink = Color(0xFF243630)
+    val Ink = Color(0xFF0C201E)
+    val ButtonMint = Color(0xFFB4DDBA)
+    val ButtonAmber = Color(0xFFFFC266)
+    val ButtonActive = Color(0xFF284F49)
+    val ButtonDisabled = Color(0xFF98B5A7)
+    val ForwardTop = Color(0xFF88E995)
+    val ForwardBottom = Color(0xFF48CF87)
 }
 
 private val colors = darkColorScheme(

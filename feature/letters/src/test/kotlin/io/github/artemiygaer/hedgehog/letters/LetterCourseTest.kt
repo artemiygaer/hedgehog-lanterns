@@ -65,11 +65,25 @@ class LetterCourseTest {
     }
 
     @Test
-    fun courseCoversTenLettersWithoutTestingUnintroducedMaterial() {
+    fun courseCoversAllLettersWithoutTestingUnintroducedMaterial() {
         val lessons = LetterCourse.lessons
-        assertEquals(6, lessons.size)
-        assertEquals(6, lessons.map { it.card.id }.distinct().size)
-        assertEquals(30, lessons.sumOf { it.tasks.size })
+        assertEquals(18, lessons.size)
+        assertEquals(18, lessons.map { it.card.id }.distinct().size)
+        assertEquals(90, lessons.sumOf { it.tasks.size })
+        assertEquals(
+            listOf("clearing", "grass", "stream", "trees", "hill", "festival"),
+            lessons.take(6).map { it.card.id },
+        )
+        val tasks = lessons.flatMap { it.tasks }
+        assertEquals(33, Letter.entries.size)
+        assertEquals(
+            Letter.entries.toSet(),
+            tasks.filter { it.exercise == LetterExercise.FindLetter }.map { it.target }.toSet(),
+        )
+        assertEquals(
+            Letter.entries.filterNot { it.sign }.toSet(),
+            tasks.filter { it.exercise == LetterExercise.FindSound }.map { it.target }.toSet(),
+        )
 
         val introduced = mutableSetOf<Letter>()
         val exercises = mutableSetOf<LetterExercise>()
@@ -85,6 +99,53 @@ class LetterCourseTest {
         }
         assertEquals(Letter.entries.toSet(), introduced)
         assertEquals(LetterExercise.entries.toSet(), exercises)
+    }
+
+    @Test
+    fun walksTeachAllLettersAndRepeatThemInDifferentRounds() {
+        var data = FireflyProgress()
+        val random = kotlin.random.Random(823)
+        repeat(55) {
+            val route = data.plan(random = random)
+            assertEquals(5, route.length)
+            assertTrue(FireflyProgress.group(route).size in 2..3)
+            assertTrue(route.zipWithNext().none { (a, b) -> a == b })
+            val round = data.walks
+            for (i in route.indices) {
+                if (i > 0) assertEquals(route, data.plan())
+                data = data.record(round, route, i, AnswerOutcome.Independent)
+                assertEquals(data, data.record(round, route, i, AnswerOutcome.Retry))
+            }
+            assertEquals(round + 1, data.walks)
+            assertEquals(0, data.step)
+        }
+        assertEquals(33, data.recall.size)
+        assertTrue(data.recall.values.all { it.cleanWalks == 2 })
+        for (letter in Letter.entries) {
+            assertTrue(FireflyProgress().plan(letter).count { it.toString() == letter.glyph } >= 2)
+            assertTrue(data.plan(letter).count { it.toString() == letter.glyph } >= 2)
+        }
+    }
+
+    @Test
+    fun helpAndMistakesBringLettersBackWithoutAwardingExtraCredit() {
+        var data = FireflyProgress(revisit = setOf(Letter.Sch))
+        val path = data.plan()
+        assertTrue("Щ" in path)
+        path.indices.forEach { index ->
+            data =
+                data.record(
+                    0,
+                    path,
+                    index,
+                    if (index == 0) AnswerOutcome.Guided else AnswerOutcome.Independent,
+                )
+        }
+        assertEquals(0, data.recall.getValue(FireflyProgress.target(path, 0)).cleanWalks)
+        assertTrue(data.recall.values.all { it.cleanWalks <= 1 })
+        assertTrue(path.first() in data.plan())
+        assertEquals(1, data.toRepeat.size)
+        assertEquals(0, data.revisit.size)
     }
 
     @Test

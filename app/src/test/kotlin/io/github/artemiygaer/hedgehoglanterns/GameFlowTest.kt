@@ -2,11 +2,13 @@ package io.github.artemiygaer.hedgehoglanterns
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.blending.RiverCourse
 import io.github.artemiygaer.hedgehog.design.ForestFind
@@ -75,8 +77,17 @@ class GameFlowTest {
         ui.waitForIdle()
     }
 
-    private fun capture(name: String) {
+    // Проверяем именно нарисованные буквы. Границы берём у Text без окружающей
+    // кнопки и её значка, чтобы тёмная стрелка не скрыла исчезновение надписи.
+    private fun capture(name: String, vararg labels: String) {
         ui.waitForIdle()
+        val regions =
+            labels.associateWith {
+                ui.onNodeWithText(it, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            }
         ui.runOnIdle {
             val view = ui.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -85,8 +96,48 @@ class GameFlowTest {
             File(folder, "$name.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, it)
             }
+            regions.forEach { (label, area) ->
+                val pixels = mutableListOf<Float>()
+                for (y in area.top.toInt() until area.bottom.toInt()) {
+                    for (x in area.left.toInt() until area.right.toInt()) {
+                        pixels.add(Color.luminance(bitmap.getPixel(x, y)))
+                    }
+                }
+                pixels.sort()
+                // Отбрасываем единичные точки и шум по краям.
+                val dark = pixels[pixels.size / 25]
+                val bright = pixels[pixels.lastIndex - pixels.size / 25]
+                val ratio = (bright + .05f) / (dark + .05f)
+                println("$name «$label» $ratio")
+                Assert.assertTrue("Слабый контраст «$label» на $name ($ratio)", ratio >= 4.5f)
+            }
             bitmap.recycle()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-night-mdpi")
+    fun nightModeKeepsLightAndDarkButtonCaptionsVisible() {
+        val attr = android.util.TypedValue()
+        Assert.assertTrue(
+            ui.activity.theme.resolveAttribute(android.R.attr.forceDarkAllowed, attr, true)
+        )
+        Assert.assertEquals(0, attr.data)
+        capture("night-map", "Играть", "Азбука", "Дом светлячков", "Через ручей", "Первые огоньки")
+        val play = ui.onNodeWithText("Играть")
+        play.performTouchInput { down(center) }
+        try {
+            ui.mainClock.advanceTimeBy(180)
+            capture("night-pressed", "Играть")
+        } finally {
+            play.performTouchInput { cancel() }
+        }
+        tap("Через ручей")
+        capture("night-menu", "Все 33", "Первые 6", "Начать путь", "У берега")
+        tap("Первые 6")
+        capture("night-short", "Все 33", "Первые 6")
+        tap("Начать путь")
+        capture("night-letter", "Найти букву", "АИСТ")
     }
 
     @Test fun allLettersThenIndependentReading() = play(true)
@@ -113,10 +164,10 @@ class GameFlowTest {
 
     private fun play(full: Boolean) {
         val device = if (full) "phone" else "tablet"
-        capture("$device-map")
+        capture("$device-map", "Играть", "Азбука", "Дом светлячков", "Через ручей")
         tap("Через ручей")
         if (!full) tap("Первые 6")
-        capture("$device-menu")
+        capture("$device-menu", "Все 33", "Первые 6", "Начать путь")
         tap("Начать путь")
         capture("$device-letter")
         for (c in RiverCourse.first + if (full) RiverCourse.rest else "") {
@@ -139,7 +190,7 @@ class GameFlowTest {
             ui.onNodeWithText(s).assertIsDisplayed()
             if (s in listOf("МА", "СО", "МАК")) {
                 if (s == "МА") {
-                    capture("$device-blend")
+                    capture("$device-blend", "Прочитать вместе")
                     ui.onNodeWithText(s).performTouchInput { swipeRight() }
                 } else tap("Прочитать вместе")
             } else {
@@ -232,6 +283,103 @@ class GameFlowTest {
     }
 
     @Test
+    @Config(qualifiers = "w800dp-h1280dp-mdpi")
+    fun sixSavedLessonsOpenSeventhAndSendMissedLetterToWalk() {
+        runBlocking {
+            ui.activity.gameData.edit { data ->
+                listOf("clearing", "grass", "stream", "trees", "hill", "festival").forEach { id ->
+                    data[intPreferencesKey("v1_${id}_independent")] = 5
+                }
+            }
+        }
+        waitFor(hasText("6 из 18 фонариков"))
+        tap("Продолжить")
+        ui.onNodeWithText("И").assertIsDisplayed()
+        tap("Дальше")
+        ui.onNodeWithText("П").assertIsDisplayed()
+        tap("Играть")
+        tap("Н")
+        tap("И")
+        icon("На карту").performClick()
+        waitFor(hasText("Лесная тропа"))
+        icon("Для родителей").performClick()
+        ui.onNodeWithText("Повторить · И").performScrollTo().assertIsDisplayed()
+        icon("На карту").performScrollTo().performClick()
+        tap("Дом светлячков")
+        ui.onNodeWithText("И").assertIsDisplayed()
+        capture("home-tablet")
+    }
+
+    @Test
+    fun fiveFirefliesResumeAfterOneStepAndKeepMistakes() {
+        tap("Дом светлячков")
+        capture("home-intro")
+        tap("Найти букву")
+        capture("home-question")
+        tap("О")
+        ui.onNodeWithText("Огоньки · 0 из 5").assertExists()
+        tap("О")
+        ui.onNodeWithText("Буква светится").assertExists()
+        tap("А")
+        ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
+        icon("На карту").performClick()
+        waitFor(hasText("Лесная тропа"))
+        ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
+        tap("Дом светлячков")
+        waitFor(hasText("Найди букву"))
+        ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
+        for ((i, letter) in listOf("О", "А", "О", "А").withIndex()) {
+            tap(letter)
+            if (i == 1) captureReward("home-step")
+            finishSound()
+            if (i < 3) waitFor(hasText("Найди букву"))
+        }
+        waitFor(hasText("Мы дома!"))
+        capture("home-end", "К лесной тропе", "Ещё прогулка")
+        val data = runBlocking { LocalProgress(ui.activity, emptyList()).changes.first().home }
+        Assert.assertEquals(1, data.walks)
+        Assert.assertEquals(0, data.step)
+        Assert.assertEquals(listOf(Letter.A), data.toRepeat)
+        Assert.assertEquals(1, data.recall.getValue(Letter.O).cleanWalks)
+        tap("Ещё прогулка")
+        ui.onNodeWithText("А").assertIsDisplayed()
+        ui.onNodeWithText("У").assertIsDisplayed()
+        icon("На карту").performClick()
+        tap("Азбука")
+        ui.onNodeWithText("Щ").performScrollTo().performClick()
+        ui.onNodeWithText("Поиграть с «Щ»").performScrollTo().assertIsDisplayed().performClick()
+        tap("Найти букву")
+        tap("Щ")
+        ui.onNodeWithText("Огоньки · 1 из 5").assertExists()
+    }
+
+    @Test
+    fun introKeepsTheExampleWhenTheChildTapsAnotherLetter() {
+        val player = ui.runOnIdle { SpeechPlayer(ui.activity) }
+        val a = Letter.A
+        val m = Letter.M
+        ui.runOnIdle {
+            player.introduce(
+                LetterVoice.HomeStart.clip,
+                listOf(a.soundClip to a.wordClip, m.soundClip to m.wordClip),
+                LetterVoice.Arrow.clip,
+            )
+        }
+        fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+        advance(190)
+        Assert.assertEquals(a.soundClip, player.playing.value?.first)
+        player.playSample(m.soundClip, example = m.wordClip)
+        advance(150)
+        Assert.assertEquals(a.wordClip, player.playing.value?.first)
+        advance(150)
+        Assert.assertEquals(m.soundClip, player.playing.value?.first)
+        advance(150)
+        Assert.assertEquals(m.wordClip, player.playing.value?.first)
+        finishSound()
+        Assert.assertNull(player.playing.value)
+    }
+
+    @Test
     fun everyAlphabetCard() {
         tap("Азбука")
         val letters =
@@ -291,13 +439,13 @@ class GameFlowTest {
                     icon("На карту").performClick()
                     tap("Продолжить")
                 } else {
-                    if (num == 0 && i == 1) capture("classic-success")
+                    if (num == 0 && i == 1) capture("classic-success", "Дальше")
                     tap(if (i == 4) "Зажечь фонарик" else "Дальше")
                 }
             }
             tap("К лесной тропе")
         }
-        ui.onNodeWithText("6 из 6 фонариков").assertExists()
+        ui.onNodeWithText("18 из 18 фонариков").assertExists()
         tap("Играть ещё")
         ui.onNodeWithText("Знакомимся").assertIsDisplayed()
     }

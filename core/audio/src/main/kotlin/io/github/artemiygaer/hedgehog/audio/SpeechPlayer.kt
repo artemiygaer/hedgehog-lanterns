@@ -49,6 +49,17 @@ class SpeechPlayer(context: Context) {
         start(clips.map { Clip(it, spoken = true) })
     }
 
+    fun introduce(before: String, examples: List<Pair<String, String>>, after: String) {
+        start(buildList {
+            add(Clip(before, spoken = true))
+            for ((sound, word) in examples) {
+                add(Clip(sound, spoken = true, sample = true))
+                add(Clip(word, spoken = true, sample = true, example = true))
+            }
+            add(Clip(after, spoken = true))
+        })
+    }
+
     fun playSample(
         path: String,
         before: String? = null,
@@ -67,10 +78,10 @@ class SpeechPlayer(context: Context) {
         })
     }
 
-    fun celebrate(effect: String?, line: String, afterPlaying: String? = null) {
+    fun celebrate(effect: String?, line: String, afterPlaying: String? = null, onFinished: (() -> Unit)? = null) {
         val clips = buildList {
             if (effect != null) add(Clip(effect, spoken = false))
-            add(Clip(line, spoken = true))
+            add(Clip(line, spoken = true, onHeard = onFinished))
         }
         val active = current
         if (active != null && active.path == afterPlaying && pending.firstOrNull()?.example != true) {

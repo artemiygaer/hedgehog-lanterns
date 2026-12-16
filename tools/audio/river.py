@@ -10,6 +10,9 @@ from generate import ROOT, OUTPUT as LETTERS, master, padded, save, stretch, voi
 OUTPUT = ROOT / "feature/blending/src/main/assets/river"
 
 LINES = {
+    "assemble": "Посл+ушай сл+ог. Доб+авь б+укву в пуст+ое ок+ошко.",
+    "assemble_next": "Собер+и сл+ог.",
+    "assemble_done": "Ур+а! Мы собр+али все п+ять слог+ов!",
     "welcome": "Помог+и мне перейт+и ч+ерез руч+ей! Снач+ала познак+омимся с б+уквами.",
     "meet": "Сл+ушай и повтор+яй.",
     "find": "Найд+и +эту б+укву.",

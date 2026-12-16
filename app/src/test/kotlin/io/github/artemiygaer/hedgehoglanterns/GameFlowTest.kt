@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.blending.RiverCourse
+import io.github.artemiygaer.hedgehog.blending.SyllableCourse
 import io.github.artemiygaer.hedgehog.design.ForestFind
 import io.github.artemiygaer.hedgehog.letters.*
 import java.io.File
@@ -44,6 +45,77 @@ class GameFlowTest {
         runBlocking { ui.activity.gameData.edit { it.clear() } }
         waitFor(hasText("Через ручей"))
         ui.waitForIdle()
+    }
+
+    @Test
+    fun buildSyllablesAndResumeAfterClosing() {
+        val card = SyllableCourse.card
+        val data = LocalProgress(ui.activity, listOf(card))
+        tap("Собери слог")
+        capture("assemble-start")
+        tap("О")
+        ui.onNodeWithText("Ещё разок").assertIsDisplayed()
+        Assert.assertEquals(0, runBlocking { data.changes.first()[card.id].completedTasks })
+        for ((i, syllable) in SyllableCourse.syllables.withIndex()) {
+            icon("Послушать слог").performClick()
+            tap(syllable.last().toString())
+            ui.onNodeWithText(syllable).assertIsDisplayed()
+            if (i == 0) capture("assemble-yes", "Дальше")
+            if (i == 1) {
+                icon("На карту").performClick()
+                waitFor(hasText("Собери слог") and hasClickAction())
+                tap("Собери слог")
+            } else tap(if (i == 4) "На поляну" else "Дальше")
+        }
+        waitFor(hasText("Лесная тропа"))
+        val result = runBlocking { data.changes.first()[card.id] }
+        Assert.assertEquals(1, result.retried)
+        Assert.assertEquals(4, result.independent)
+    }
+
+    @Test
+    fun movesOnEveryBankAndBridgeStep() {
+        tap("Первые 6")
+        tap("Начать путь")
+        fun position() = icon("Повторить с ёжиком").fetchSemanticsNode().boundsInRoot.center.x
+        for (c in RiverCourse.first) {
+            tap("Найти букву")
+            val x = position()
+            tap(c.toString())
+            ui.mainClock.advanceTimeBy(1100)
+            Assert.assertTrue("Ёжик остановился на $c", position() > x + 10)
+            if (c == 'А') {
+                icon("Поймать светлячка").performClick()
+                capture("bank-first")
+            }
+            tap("Дальше")
+        }
+        tap("Сверить")
+        icon("Послушать звук 1").performClick()
+        finishSound()
+        icon("Послушать звук 2").performClick()
+        finishSound()
+        val x = position()
+        ui.mainClock.autoAdvance = false
+        try {
+            for (i in 1..2) {
+                icon("Выбрать звук $i").performClick()
+                ui.mainClock.advanceTimeBy(48)
+                if (ui.onAllNodesWithText("Получилось!").fetchSemanticsNodes().isNotEmpty()) break
+            }
+            capture("bridge-before")
+            ui.mainClock.advanceTimeBy(350)
+            val mid = position()
+            capture("bridge-mid")
+            ui.mainClock.advanceTimeBy(620)
+            val end = position()
+            capture("bridge-after")
+            Assert.assertTrue("Позиции на мосту $x $mid $end", x < mid && mid < end)
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+        tap("Дальше")
+        ui.onNodeWithText("МА").assertIsDisplayed()
     }
 
     private fun waitFor(matcher: SemanticsMatcher) {
@@ -139,7 +211,15 @@ class GameFlowTest {
             ui.activity.theme.resolveAttribute(android.R.attr.forceDarkAllowed, attr, true)
         )
         Assert.assertEquals(0, attr.data)
-        capture("night-map", "Играть", "Азбука", "Дом светлячков", "Через ручей", "Первые огоньки")
+        capture(
+            "night-map",
+            "Играть",
+            "Азбука",
+            "Дом светлячков",
+            "Через ручей",
+            "Начать путь",
+            "Собери слог",
+        )
         val play = ui.onNodeWithText("Играть")
         play.performTouchInput { down(center) }
         try {
@@ -416,12 +496,21 @@ class GameFlowTest {
         ui.onNodeWithText("Поиграть с «У»").performScrollTo().performClick()
         tap("Найти букву")
         icon("Послушать снова").performClick()
-        ui.onNodeWithText("УТКА").assertDoesNotExist()
+        val words =
+            ui.activity.assets
+                .open("letters/alphabet.txt")
+                .bufferedReader()
+                .use(::readAlphabet)
+                .single { it.glyph == "У" }
+                .words
+                .map { it.first }
+        words.forEach { ui.onNodeWithText(it).assertDoesNotExist() }
         // Пока измеряем слово, реплика должна оставаться активной до ручного перехода.
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(8000, 1) }
         tap("У")
         val layouts = mutableListOf<TextLayoutResult>()
-        ui.onNodeWithText("УТКА").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+        val word = words.single { ui.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(word).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             it(layouts)
         }
         Assert.assertEquals(1, layouts.single().lineCount)
@@ -487,6 +576,7 @@ class GameFlowTest {
     @Test
     fun everyAlphabetCard() {
         tap("Азбука")
+        capture("alphabet-grid")
         val letters =
             ui.activity.assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
         for (card in letters) {

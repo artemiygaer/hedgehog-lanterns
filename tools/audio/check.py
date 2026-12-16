@@ -43,6 +43,11 @@ def main() -> None:
         raise ValueError("Нужны образцы всех букв, кроме Ъ и Ь")
     if (OUTPUT / "alphabet.txt").read_text(encoding="utf-8") != catalog():
         raise ValueError("Обновите каталог азбуки")
+    for row in catalog().splitlines():
+        letter, _, _, word, _, *extra = row.split("|")
+        words = [word, *extra]
+        if len(words) != 5 or len(set(words)) != 5 or any(letter not in w for w in words):
+            raise ValueError(f"Для {letter} нужны пять разных слов с этой буквой")
     groups = {"sound": PHONEMES, "voice": LINES, "cue": COURSE_CONSONANTS,
               "fx": ("spark", "leaf", "lantern", "found", "mushroom", "apple", *PICKUPS)}
     expected = {f"{group}_{key}.wav" for group, keys in groups.items() for key in keys}

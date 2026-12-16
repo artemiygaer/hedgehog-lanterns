@@ -1,6 +1,10 @@
 package io.github.artemiygaer.hedgehog.letters
 
 enum class LetterVoice(private val id: String) {
+    MapRiver("map_river"),
+    RouteSix("route_six"),
+    RouteAll("route_all"),
+    Basket("basket"),
     HomeWelcome("home_welcome"),
     HomeStart("home_start"),
     HomeMeet("home_meet"),

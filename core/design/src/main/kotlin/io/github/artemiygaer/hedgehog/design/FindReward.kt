@@ -146,13 +146,14 @@ fun FindReward(
                 val start = Offset(40.dp.toPx(), (size.height + h + 10.dp.toPx()) / 2)
                 val end = Offset(center.x, h * .55f) + pose.at * width
                 if (t < LAND) {
+                    val u = t / LAND
                     fly(
                         sprite,
                         find,
                         color,
                         start,
                         end,
-                        t / LAND,
+                        u * u * (3f - 2f * u),
                         width * pose.size,
                         pose.degrees,
                         h,
@@ -195,7 +196,7 @@ private fun DrawScope.fly(
     }
     for (i in 1..10) {
         val tail = (t - i * .023f).coerceAtLeast(0f)
-        val r = (11 - i) * .44.dp.toPx()
+        val r = (11 - i) * .44.dp.toPx() * sin(PI * t).toFloat().coerceAtLeast(0f)
         drawCircle(color.copy(alpha = (11 - i) * .062f), r, point(tail))
     }
     val p = point(t)
@@ -212,6 +213,13 @@ private fun DrawScope.fly(
         Brush.radialGradient(listOf(color.copy(alpha = .85f), Color.Transparent), p, side * .86f),
         side * .86f,
         p,
+    )
+    // Тень приближается к предмету и сжимается в момент посадки.
+    val shade = side * (.59f - .26f * sin(PI * t).toFloat())
+    drawOval(
+        Color(0x44182923),
+        p + Offset(-shade, side * .44f + height * .09f * sin(PI * t).toFloat()),
+        Size(shade * 2f, shade * .34f),
     )
     rotate(angle, p) { drawCharacter(sprite, p, Size(side, side)) }
 }

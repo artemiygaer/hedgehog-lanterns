@@ -106,6 +106,7 @@ fun RiverGame(
         val choices = remember(seed) { step.choices(seed) }
         var choosing by rememberSaveable { mutableStateOf(false) }
         var answered by rememberSaveable { mutableStateOf(false) }
+        var arrived by remember { mutableStateOf(false) }
         var advanceRequested by rememberSaveable { mutableStateOf(false) }
         var mistake by rememberSaveable { mutableStateOf(false) }
         var helped by rememberSaveable { mutableStateOf(false) }
@@ -115,8 +116,8 @@ fun RiverGame(
         val last = index == chapter.steps.lastIndex
         // Ребёнок может нажать стрелку, пока DataStore ещё записывает ответ.
         // Переходим один раз после записи, не требуя второго касания.
-        LaunchedEffect(advanceRequested, saving) {
-            if (advanceRequested && answered && !saving) {
+        LaunchedEffect(advanceRequested, saving, arrived) {
+            if (advanceRequested && answered && arrived && !saving) {
                 speech.stop()
                 if (last && chapter != RiverCourse.meadow) onNext() else index++
             }
@@ -124,23 +125,38 @@ fun RiverGame(
         val target =
             letter?.sample ?: if (step.kind == Kind.Blend) RiverCourse.guide(text) else sample(text)
         val active by speech.playing.collectAsState()
-        val from = RiverCourse.distance(chapter, index)
-        val to = RiverCourse.distance(chapter, index + 1)
-        val lightsLamp = (to * 3).toInt() > (from * 3).toInt()
-        val word = (letter ?: if (vowel) alphabet.getValue(text) else null)?.example
+        val approach = if (letter == null) null else RiverCourse.approach(chapter, index)
+        val reward = ForestFind.entries[index % ForestFind.entries.size]
+        var collected by rememberSaveable { mutableStateOf(false) }
+        val carried =
+            if (approach == null) 0
+            else
+                ((index - approach.index) until (index + if (collected) 1 else 0)).fold(0) {
+                    items,
+                    i ->
+                    items or ForestFind.entries[i % ForestFind.entries.size].mask
+                }
+        val from = approach?.start ?: RiverCourse.distance(chapter, index)
+        val to = approach?.end ?: RiverCourse.distance(chapter, index + 1)
+        val lightsLamp = letter == null && (to * 3).toInt() > (from * 3).toInt()
+        val exampleLetter = letter ?: if (vowel) alphabet.getValue(text) else null
 
-        fun listen() = speech.playSample(target, example = word)
+        fun listen() = speech.playSample(target, example = exampleLetter?.nextExample?.invoke())
 
         fun repeat() {
             when {
                 answered -> listen()
                 letter != null && choosing ->
-                    speech.playSample(target, before = voice("find"), example = letter.example)
+                    speech.playSample(
+                        target,
+                        before = voice("find"),
+                        example = letter.nextExample(),
+                    )
                 letter != null ->
                     speech.playSample(
                         target,
                         before = if (index == 0) voice("meet") else null,
-                        example = letter.example,
+                        example = letter.nextExample(),
                         after = if (index == 0) "letters/voice_arrow.wav" else null,
                     )
                 step.kind == Kind.Blend ->
@@ -191,23 +207,32 @@ fun RiverGame(
                         pause -> "pause"
                         lightsLamp -> "lit"
                         chapter == RiverCourse.meadow -> "near"
-                        to > from -> if (index % 2 == 0) "step" else "tread"
-                        else -> when (index % 6) {
-                            0 -> "good"
-                            1 -> "great"
-                            2 -> "right"
-                            3 -> "keep"
-                            4 -> "clever"
-                            else -> "great"
-                        }
+                        letter == null -> if (index % 2 == 0) "step" else "tread"
+                        else ->
+                            when (index % 6) {
+                                0 -> "good"
+                                1 -> "great"
+                                2 -> "right"
+                                3 -> "keep"
+                                4 -> "clever"
+                                else -> "great"
+                            }
                     }
-                val chime = when {
-                    lightsLamp -> "lantern"
-                    index % 3 == 0 -> "spark"
-                    index % 3 == 1 -> "found"
-                    else -> "leaf"
+                val chime =
+                    when {
+                        lightsLamp -> "lantern"
+                        index % 3 == 0 -> "spark"
+                        index % 3 == 1 -> "found"
+                        else -> "leaf"
+                    }
+                speech.celebrate(
+                    "letters/fx_$chime.wav".takeIf { effects },
+                    voice(praise),
+                    afterPlaying = target,
+                ) {
+                    if (chapter == RiverCourse.start && index == 0 && !collected)
+                        speech.play("letters/voice_basket.wav")
                 }
-                speech.celebrate("letters/fx_$chime.wav".takeIf { effects }, voice(praise), afterPlaying = target)
             }
         }
 
@@ -260,14 +285,16 @@ fun RiverGame(
                     .height(
                         when {
                             tablet -> 210.dp
-                            compact && choosing -> 90.dp
-                            compact -> 116.dp
-                            choosing -> 112.dp
-                            else -> 156.dp
+                            compact -> 100.dp
+                            else -> 138.dp
                         }
                     ),
                 flowers = chapter == RiverCourse.meadow && (index > 1 || index == 1 && answered),
                 success = answered,
+                start = from,
+                bank = approach,
+                finds = carried,
+                onArrived = { arrived = true },
                 turn = index,
                 prize = text.takeIf { step.kind == Kind.Picture && answered },
             )
@@ -293,10 +320,16 @@ fun RiverGame(
                             { speech.playSample(letter.name) },
                         )
                         TextButton(
-                            onClick = { speech.playSample(letter.example) },
+                            onClick = { speech.playSample(letter.currentWord().second) },
                             modifier = Modifier.heightIn(min = 52.dp),
                         ) {
-                            Text(letter.word, color = ForestColors.Mint, fontSize = 20.sp)
+                            Text(
+                                letter.currentWord().first,
+                                color = ForestColors.Mint,
+                                fontSize = 20.sp,
+                                softWrap = false,
+                                maxLines = 1,
+                            )
                         }
                     }
                 } else {
@@ -347,11 +380,11 @@ fun RiverGame(
                                 }
                             } else {
                                 val flag = 1 shl pos
-                                val example = if (vowel) alphabet.getValue(choice).example else null
+                                val example = if (vowel) alphabet.getValue(choice) else null
                                 val listening =
                                     speaker == pos &&
                                         (active?.first == sample(choice) ||
-                                            example != null && active?.first == example)
+                                            example != null && example.isExample(active?.first))
                                 Column(
                                     Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -359,7 +392,10 @@ fun RiverGame(
                                     Surface(
                                         onClick = {
                                             speaker = pos
-                                            speech.playSample(sample(choice), example = example) {
+                                            speech.playSample(
+                                                sample(choice),
+                                                example = example?.nextExample?.invoke(),
+                                            ) {
                                                 heard = heard or flag
                                             }
                                         },
@@ -421,12 +457,30 @@ fun RiverGame(
             }
             when {
                 answered ->
-                    LanternButton(
-                        if (last && chapter == RiverCourse.meadow) "Зажечь фонарики" else "Дальше",
-                        { advanceRequested = true },
-                        enabled = !advanceRequested,
-                        trailing = LanternIcon.Play,
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (letter != null) {
+                            ForestFindButton(
+                                reward,
+                                collected,
+                                {
+                                    collected = true
+                                    if (effects) speech.playEffectIfIdle("letters/fx_found.wav")
+                                },
+                            )
+                        }
+                        LanternButton(
+                            if (last && chapter == RiverCourse.meadow) "Зажечь фонарики"
+                            else "Дальше",
+                            { advanceRequested = true },
+                            modifier = Modifier.weight(1f),
+                            enabled = !advanceRequested,
+                            trailing = LanternIcon.Play,
+                        )
+                    }
                 isGuide -> LanternButton("Прочитать вместе", ::read, trailing = LanternIcon.Sound)
                 !choosing ->
                     LanternButton(
@@ -535,6 +589,24 @@ private fun ReadingTile(
                         StrokeCap.Round,
                     )
                     val center = Offset(light.value * this.size.width, y)
+                    if (light.value > 0f) {
+                        drawLine(
+                            ForestColors.Amber,
+                            Offset(0f, y),
+                            center,
+                            4.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                        for (i in 1..6) {
+                            val x = center.x - i * 5.dp.toPx()
+                            if (x > 0)
+                                drawCircle(
+                                    ForestColors.Cream.copy(alpha = 1f - i * .14f),
+                                    (3f - i * .33f).dp.toPx(),
+                                    Offset(x, y),
+                                )
+                        }
+                    }
                     val radius = 19.dp.toPx()
                     drawCircle(
                         Brush.radialGradient(

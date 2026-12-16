@@ -87,6 +87,7 @@ fun LetterGame(
     val choices = remember(task, seed) { task.choices.shuffled(Random(seed)) }
     val attempt = Attempt(mistakes, showedHint)
     val speaking by speech.speaking.collectAsState()
+    val words = LocalWords.current
     val activeClip by speech.playing.collectAsState()
     val screen = LocalConfiguration.current
     val compact = screen.screenHeightDp < 670 || screen.fontScale > 1.15f
@@ -105,7 +106,7 @@ fun LetterGame(
         speech.playSample(
             letter.soundClip,
             before = LetterVoice.Intro.clip.takeIf { introduce && introIndex == 0 },
-            example = letter.wordClip,
+            example = words[letter].next(),
             after = LetterVoice.Arrow.clip.takeIf { introduce && introIndex == 0 },
             onHeard = onHeard,
         )
@@ -118,7 +119,7 @@ fun LetterGame(
             speech.playSample(
                 task.target.exerciseClip,
                 before = LetterVoice.FindLetter.clip,
-                example = task.target.wordClip,
+                example = words[task.target].next(),
             )
         } else {
             speech.play(LetterVoice.FindSound.clip)
@@ -132,7 +133,7 @@ fun LetterGame(
             findLetter ->
                 speech.playSample(
                     task.target.soundClip,
-                    example = task.target.wordClip,
+                    example = words[task.target].next(),
                     after = LetterVoice.GuideLetter.clip,
                 )
             else -> speech.play(LetterVoice.GuideSound.clip)
@@ -313,7 +314,7 @@ fun LetterGame(
                         heard = heard,
                         playing =
                             activeClip?.first == letter.soundClip ||
-                                activeClip?.first == letter.wordClip,
+                                words[letter].contains(activeClip?.first),
                         tint = color,
                         onListen = { listen(letter) { heardMask = heardMask or flag } },
                         onChoose = { choose(letter) },
@@ -340,7 +341,7 @@ fun LetterGame(
                         speech.playSample(
                             task.target.soundClip,
                             before = LetterVoice.Hint.clip,
-                            example = task.target.wordClip,
+                            example = words[task.target].next(),
                         )
                     },
                     modifier = Modifier.heightIn(min = 52.dp),

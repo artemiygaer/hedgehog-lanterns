@@ -45,7 +45,7 @@ object LetterRewards {
                 LetterVoice.FoundMushroom,
                 LetterEffect.Mushroom,
                 LetterEffect.Bounce,
-                HedgehogReaction.Mushroom,
+                HedgehogReaction.Clap,
             ),
             RewardCue(
                 ForestFind.Apple,
@@ -53,7 +53,7 @@ object LetterRewards {
                 LetterVoice.FoundApple,
                 LetterEffect.Apple,
                 LetterEffect.Roll,
-                HedgehogReaction.Apple,
+                HedgehogReaction.Joy,
             ),
         )
 

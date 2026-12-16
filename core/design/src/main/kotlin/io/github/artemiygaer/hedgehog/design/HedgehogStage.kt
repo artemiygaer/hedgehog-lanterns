@@ -27,10 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -52,9 +55,9 @@ enum class HedgehogReaction {
 }
 
 private enum class HedgehogFrame(val drawable: Int, val extra: Boolean = false) {
-    Side(R.drawable.hedgehog_side), Blink(R.drawable.hedgehog_blink), Talk(R.drawable.hedgehog_talk),
+    Side(R.drawable.hedgehog_side), Blink(R.drawable.hedgehog_blink),
     Wave(R.drawable.hedgehog_wave), Run(R.drawable.hedgehog_run), Turning(R.drawable.hedgehog_turning),
-    Front(R.drawable.hedgehog_front), FrontTalk(R.drawable.hedgehog_front_talk),
+    Front(R.drawable.hedgehog_front),
     FrontWave(R.drawable.hedgehog_front_wave), FrontBlink(R.drawable.hedgehog_front_blink),
     LookLeft(R.drawable.hedgehog_look_left), LookRight(R.drawable.hedgehog_look_right), Wink(R.drawable.hedgehog_wink),
     Sad(R.drawable.hedgehog_sad, true), Delight(R.drawable.hedgehog_delight, true),
@@ -77,6 +80,7 @@ fun HedgehogGuide(
 ) {
     var taps by remember(reaction, event) { mutableIntStateOf(0) }
     val action = if (taps > 0) gesture else reaction
+    val articulation = LocalMouthOpening.current
     val expression = when (action) {
         HedgehogReaction.Sad -> HedgehogFrame.Sad
         HedgehogReaction.Clap, HedgehogReaction.Joy -> HedgehogFrame.Delight
@@ -144,7 +148,7 @@ fun HedgehogGuide(
                 else -> 0f
             }
             val wave = when (action) {
-                HedgehogReaction.Wave -> energy * (0.73f + 0.23f * sin(phase * TURN * 3f))
+                HedgehogReaction.Wave -> energy * .90f
                 HedgehogReaction.Guide, HedgehogReaction.Hop -> energy * 0.77f
                 HedgehogReaction.Lantern -> energy * 0.63f
                 else -> 0f
@@ -169,18 +173,22 @@ fun HedgehogGuide(
                 HedgehogReaction.Joy, HedgehogReaction.Triumph -> 9f * energy * sin(phase * TURN * 2f)
                 HedgehogReaction.Run, HedgehogReaction.Walk -> -stride * 4f
                 HedgehogReaction.Apple, HedgehogReaction.Leaf -> sin(phase * TURN) * energy * 7f
-                else -> look * 2.5f + sin(angle * PI).toFloat() * 3f
+                else -> (if (speaking) 0f else look * 2.5f) + sin(angle * PI).toFloat() * 3f
             }
             val blink = motion && abs(time % 3.8f - 2.8f) < 0.070f
             val delighted = action != null && !watching && action != HedgehogReaction.Guide &&
                 action != HedgehogReaction.Sad && energy > .01f
-            val mouth = speaking && (!motion || abs(sin(time * TURN * 2.8f)) > 0.59f) || delighted && energy > 0.84f
+            val mouth = when {
+                !motion -> 0f
+                speaking -> articulation()
+                delighted && action != HedgehogReaction.Walk -> (energy * 2f - 1f).coerceAtLeast(0f)
+                else -> 0f
+            }
             val face = when {
                 angle >= 0.64f -> when {
                     action == HedgehogReaction.Wink && phase in 0.26f..0.64f -> HedgehogFrame.Wink
                     wave > 0.47f -> HedgehogFrame.FrontWave
-                    blink -> HedgehogFrame.FrontBlink
-                    mouth -> HedgehogFrame.FrontTalk
+                    speaking -> HedgehogFrame.Front
                     look < -0.29f -> HedgehogFrame.LookLeft
                     look > 0.29f -> HedgehogFrame.LookRight
                     else -> HedgehogFrame.Front
@@ -188,8 +196,6 @@ fun HedgehogGuide(
                 angle >= 0.23f -> HedgehogFrame.Turning
                 abs(stride) > 0.19f -> HedgehogFrame.Run
                 wave > 0.47f -> HedgehogFrame.Wave
-                blink -> HedgehogFrame.Blink
-                mouth -> HedgehogFrame.Talk
                 else -> HedgehogFrame.Side
             }
             val width = minOf(size.width * 0.89f, size.height * (if (landing != null) .96f else 1.10f))
@@ -202,14 +208,53 @@ fun HedgehogGuide(
                 Brush.radialGradient(listOf(Color(0xA6132425), Color.Transparent), ground, shadow.width * 0.46f),
                 ground - Offset(shadow.width / 2f, shadow.height / 2f), shadow,
             )
-            val moving = body - Offset(0f, (hop + sin(time * TURN / 3.3f) * 0.023f) * height * 0.55f)
+            val moving = body - Offset(0f, hop * height * 0.55f)
             val direction = if (action == HedgehogReaction.Run && energy > 0.12f && cos(phase * TURN) < -0.23f) -1f else 1f
             rotate(lean, moving) {
                 scale(direction, 1f, moving) {
                     val frame = Size(width, height)
                     val pose = if (expression != null && angle >= .64f) expression else face
                     val hedgehog = frames.getValue(pose)
-                    drawCharacter(hedgehog, moving, frame)
+                    // При взмахе лапой и шаге держим нос и линию земли на том же уровне.
+                    val extended = pose == HedgehogFrame.Run || pose == HedgehogFrame.Wave
+                    val origin = if (extended) moving - Offset(0f,height*.016f) else moving
+                    val bounds = if (extended) Size(width*1.10f,height*1.04f) else frame
+                    drawCharacter(hedgehog, origin, bounds)
+                    // При моргании заменяем только два небольших участка вокруг глаз.
+                    if (blink && (pose == HedgehogFrame.Side || pose == HedgehogFrame.Front)) {
+                        val front = pose == HedgehogFrame.Front
+                        val k = width / 720f
+                        val eyes = Path().apply {
+                            if (front) {
+                                for (x in listOf(-69f,73f)) addOval(Rect(moving+Offset(x,-21f)*k, 36f*k))
+                            } else {
+                                addOval(Rect(moving+Offset(132f,-12f)*k, 34f*k))
+                                addOval(Rect(moving+Offset(252f,-55f)*k, 26f*k))
+                            }
+                        }
+                        clipPath(eyes) {
+                            if (front) drawCharacter(frames.getValue(HedgehogFrame.FrontBlink),
+                                moving-Offset(0f,4f*k), Size(width*1.04f,height*1.03f))
+                            else drawCharacter(frames.getValue(HedgehogFrame.Blink),
+                                moving-Offset(0f,17f*k), Size(width*1.12f,height*1.09f))
+                        }
+                    }
+                    if (mouth > .02f) {
+                        val k = width / 720f
+                        when (pose) {
+                            HedgehogFrame.Side -> drawSpeakingMouth(moving, width, false, mouth)
+                            HedgehogFrame.Front, HedgehogFrame.Wink ->
+                                drawSpeakingMouth(moving, width, true, mouth)
+                            HedgehogFrame.FrontWave ->
+                                drawSpeakingMouth(moving-Offset(0f,8f*k),width,true,mouth)
+                            HedgehogFrame.Run, HedgehogFrame.Wave ->
+                                drawSpeakingMouth(origin-Offset(5f,5f)*k,width,false,mouth)
+                            HedgehogFrame.Sad -> drawSpeakingMouth(moving, width, true, mouth, sad=true)
+                            HedgehogFrame.Delight, HedgehogFrame.Champion ->
+                                if (speaking) drawCheerfulSpeech(moving,width,mouth,pose==HedgehogFrame.Champion)
+                            else -> Unit
+                        }
+                    }
                     drawCarriedFinds(findArt, hedgehog, moving, frame, angle, finds,
                         landing.takeIf { motion && taps == 0 }, phase)
                     if (action == HedgehogReaction.Triumph && angle >= .64f) {

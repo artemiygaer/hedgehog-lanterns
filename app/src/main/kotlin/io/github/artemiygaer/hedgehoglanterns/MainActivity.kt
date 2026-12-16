@@ -36,7 +36,10 @@ import io.github.artemiygaer.hedgehog.audio.SpeechPlayer
 import io.github.artemiygaer.hedgehog.blending.*
 import io.github.artemiygaer.hedgehog.learning.AnswerOutcome
 import io.github.artemiygaer.hedgehog.learning.LessonCard
-import io.github.artemiygaer.hedgehog.letters.readAlphabet
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.artemiygaer.hedgehog.letters.LocalWords
+import io.github.artemiygaer.hedgehog.design.LocalMouthOpening
+import io.github.artemiygaer.hedgehog.letters.WordBank
 import io.github.artemiygaer.hedgehog.design.ForestBackdrop
 import io.github.artemiygaer.hedgehog.design.ForestColors
 import io.github.artemiygaer.hedgehog.design.LanternTheme
@@ -63,8 +66,16 @@ class MainActivity : ComponentActivity() {
         )
         speech = SpeechPlayer(this)
         val progress = LocalProgress(applicationContext,
-            LetterCourse.lessons.map { it.card } + RiverCourse.chapters.map { it.card })
-        setContent { LanternTheme { Game(prog = progress, speech = speech) } }
+            LetterCourse.lessons.map { it.card } + RiverCourse.chapters.map { it.card } + SyllableCourse.card)
+        val words = WordBank(applicationContext)
+        setContent {
+            LanternTheme {
+                LaunchedEffect(speech) { speech.trackSpeech() }
+                CompositionLocalProvider(LocalWords provides words, LocalMouthOpening provides speech::mouthOpening) {
+                    Game(prog = progress, speech = speech)
+                }
+            }
+        }
     }
 
     override fun onStop() {
@@ -147,7 +158,17 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
             }
             val lesson = course.firstOrNull { it.card.id == lessonId }
             val chapter = RiverCourse.chapters.firstOrNull { it.id == lessonId }
-            val card = lesson?.card ?: chapter?.card
+            val syllables = SyllableCourse.card.takeIf { it.id == lessonId }
+            val card = lesson?.card ?: chapter?.card ?: syllables
+            fun selectRoute(all: Boolean) {
+                full = all
+                speech.play(if (all) LetterVoice.RouteAll.clip else LetterVoice.RouteSix.clip)
+                scope.launch {
+                    try { prog.setFullRoute(all) } catch (_: IOException) {
+                        Toast.makeText(context, "Не удалось запомнить маршрут", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             val saving = pending != null
             val path = walk
             fun startWalk(focus: Letter? = null) {
@@ -190,11 +211,18 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         ::record, ::back, { startWalk() }, body,
                     )
                 }
+                syllables != null -> SyllableGame(
+                    if (practice != null) 0 else current[syllables.id].completedTasks,
+                    speech,current.effects,saving,::record,::back,body,
+                )
                 chapter != null -> key(chapter.id) {
-                    val letters = remember {
-                        context.assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet)
-                            .associate { it.glyph to RiverLetter(it.sample, it.name,
-                                  it.wordClip, it.word) }
+                    val bank = LocalWords.current
+                    val letters = remember(bank) {
+                        bank.cards.associate {
+                            val words = bank[it.glyph]
+                            it.glyph to RiverLetter(it.sample, it.name, words::next,
+                                { words.current }, words::contains)
+                        }
                     }
                     RiverGame(
                         chapter, if (practice != null) 0 else current[chapter.id].completedTasks,
@@ -209,14 +237,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         }, modifier = body,
                     )
                 }
-                river -> RiverMenu(full, { all ->
-                    full = all
-                    scope.launch {
-                        try { prog.setFullRoute(all) } catch (_: IOException) {
-                            Toast.makeText(context, "Не удалось запомнить маршрут", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }, { current[it.id].completedTasks }, speech, ::back, { selected, continuous ->
+                river -> RiverMenu(full, ::selectRoute, { current[it.id].completedTasks }, speech, ::back, { selected, continuous ->
                     playThrough = continuous
                     open(selected.card)
                 }, body)
@@ -267,7 +288,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                     LaunchedEffect(Unit) {
                         if (!welcomed) {
                             welcomed = true
-                            speech.play(LetterVoice.HomeWelcome.clip)
+                            speech.play(LetterVoice.MapRiver.clip)
                         }
                     }
                     CourseMap(
@@ -275,6 +296,13 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                         progress = current,
                         onOpen = ::open,
                         onWalk = { startWalk() },
+                        setRoute = ::selectRoute,
+                        startRoute = { all ->
+                            full = all
+                            river = true
+                            playThrough = true
+                            open((RiverCourse.next(all,::done) ?: RiverCourse.start).card)
+                        },
                         onRiver = {
                             speech.stop()
                             full = current.fullRoute
@@ -288,7 +316,7 @@ private fun Game(prog: LocalProgress, speech: SpeechPlayer) {
                             speech.stop()
                             alphabet = true
                         },
-                        onListen = { speech.play(LetterVoice.HomeWelcome.clip) },
+                        onListen = { speech.play(LetterVoice.MapRiver.clip) },
                         onHedgehog = { speech.play(LetterVoice.Greeting.clip) },
                         speaking = speaking,
                         modifier = body,

@@ -9,6 +9,26 @@ import org.junit.Test
 
 class LetterCourseTest {
     @Test
+    fun fiveDistinctExamplesPerLetterAndResumeTheCycle() {
+        val cards =
+            File("src/main/assets/letters/alphabet.txt").bufferedReader().use(::readAlphabet)
+        assertEquals(165, cards.flatMap { it.words }.distinctBy { it.second }.size)
+        for (card in cards) {
+            assertEquals(5, card.words.map { it.first }.distinct().size)
+            assertTrue(card.words.all { card.glyph in it.first })
+            var saved = 0
+            val words = WordCycle(card.words) { saved = it }
+            assertEquals(card.wordClip, words.next())
+            assertEquals(card.words[1].second, words.next())
+            val resumed = WordCycle(card.words, saved)
+            for (i in listOf(2, 3, 4, 0)) {
+                assertEquals(card.words[i].second, resumed.next())
+                assertEquals(card.words[i], resumed.current)
+            }
+        }
+    }
+
+    @Test
     fun allAlphabetAndCourseRecordingsExist() {
         val assets = File("src/main/assets")
         val alphabet = assets.resolve("letters/alphabet.txt").bufferedReader().use(::readAlphabet)

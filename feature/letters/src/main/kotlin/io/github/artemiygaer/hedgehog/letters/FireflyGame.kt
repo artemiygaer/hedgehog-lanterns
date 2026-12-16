@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -55,13 +54,7 @@ fun FireflyGame(
     onAgain: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val assets = LocalContext.current.assets
-    val words =
-        remember(assets) {
-            assets.open("letters/alphabet.txt").bufferedReader().use(::readAlphabet).associate {
-                it.id to it.word
-            }
-        }
+    val words = LocalWords.current
     val group = remember(path) { FireflyProgress.group(path) }
     var meet by rememberSaveable { mutableStateOf(start == 0) }
     var step by rememberSaveable { mutableIntStateOf(start) }
@@ -84,13 +77,13 @@ fun FireflyGame(
         if (compact) 184.dp
         else minOf(320.dp, (minOf(540.dp, config.screenWidthDp.dp) - 32.dp) / 1.48f)
     fun listen(letter: Letter) =
-        speech.playSample(letter.soundClip, example = letter.wordClip) {
+        speech.playSample(letter.soundClip, example = words[letter].next()) {
             if (answered && !finished) advance = true
         }
     fun introduce(intro: LetterVoice) {
         speech.introduce(
             intro.clip,
-            choices.map { it.soundClip to it.wordClip },
+            choices.map { it.soundClip to words[it].next() },
             LetterVoice.Arrow.clip,
         )
     }
@@ -224,14 +217,14 @@ fun FireflyGame(
                 }
                 Text(
                     buildAnnotatedString {
-                        for (ch in words.getValue(target.id)) {
+                        for (ch in words[target].current.first) {
                             if (ch == target.glyph[0])
                                 withStyle(SpanStyle(color = ForestColors.Amber)) { append(ch) }
                             else append(ch)
                         }
                     },
                     modifier = Modifier.widthIn(min = 124.dp),
-                    fontSize = (30 / LocalDensity.current.fontScale).sp,
+                    fontSize = (minOf(30f, (config.screenWidthDp - 136f) / words[target].current.first.length) / LocalDensity.current.fontScale).sp,
                     lineHeight = (34 / LocalDensity.current.fontScale).sp,
                     softWrap = false,
                     maxLines = 1,
@@ -242,7 +235,7 @@ fun FireflyGame(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (letter in choices) {
                     val playingLetter =
-                        playing?.first == letter.soundClip || playing?.first == letter.wordClip
+                        playing?.first == letter.soundClip || words[letter].contains(playing?.first)
                     LetterTile(
                         letter.glyph,
                         Modifier.weight(1f),

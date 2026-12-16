@@ -5,6 +5,10 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.SystemClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +48,28 @@ class SpeechPlayer(context: Context) {
     private var current: Clip? = null
     private var request = emptyList<Clip>()
     private var hasFocus = false
+    private val envelopes = mutableMapOf<String, VoiceEnvelope>()
+    private var started = 0L
+
+    suspend fun trackSpeech() {
+        playing.collectLatest { active ->
+            val path = active?.first ?: return@collectLatest
+            if (!speaking.value || path in envelopes) return@collectLatest
+            try {
+                envelopes[path] = withContext(Dispatchers.IO) {
+                    VoiceEnvelope.decode(assets.open(path).use { it.readBytes() })
+                }
+            } catch (_: IOException) {
+                // Сбой чтения для анимации не влияет на воспроизведение звука.
+            }
+        }
+    }
+
+    fun mouthOpening(): Float {
+        if (!speaking.value) return 0f
+        val clip = current ?: return 0f
+        return envelopes[clip.path]?.opening(SystemClock.elapsedRealtime() - started) ?: 0f
+    }
 
     fun play(vararg clips: String) {
         start(clips.map { Clip(it, spoken = true) })
@@ -183,8 +209,9 @@ class SpeechPlayer(context: Context) {
                 if (player === it) {
                     try {
                         it.start()
-                        activeClip.value = clip.path to it.duration
+                        started = SystemClock.elapsedRealtime()
                         talking.value = clip.spoken
+                        activeClip.value = clip.path to it.duration
                     } catch (_: IllegalStateException) {
                         interrupt()
                     }

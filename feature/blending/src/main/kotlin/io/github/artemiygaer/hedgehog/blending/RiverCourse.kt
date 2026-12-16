@@ -3,7 +3,13 @@ package io.github.artemiygaer.hedgehog.blending
 import io.github.artemiygaer.hedgehog.learning.LessonCard
 import kotlin.random.Random
 
-data class RiverLetter(val sample: String, val name: String, val example: String, val word: String)
+data class RiverLetter(
+    val sample: String,
+    val name: String,
+    val nextExample: () -> String,
+    val currentWord: () -> Pair<String, String>,
+    val isExample: (String?) -> Boolean,
+)
 
 enum class Kind {
     Letter,
@@ -22,6 +28,14 @@ data class RiverStep(
 
 data class Crossing(val id: String, val title: String, val steps: List<RiverStep>) {
     val card = LessonCard(id, title, "", steps.size)
+}
+
+data class BankStep(val index: Int, val count: Int) {
+    val start
+        get() = index.toFloat() / count
+
+    val end
+        get() = (index + 1f) / count
 }
 
 object RiverCourse {
@@ -61,6 +75,13 @@ object RiverCourse {
     val chapters = listOf(start, forest, bridge, meadow)
 
     fun route(full: Boolean) = chapters.filter { full || it != forest }
+
+    // У берега шесть камней, в лесу отдельная полянка для каждой группы букв.
+    fun approach(chapter: Crossing, index: Int): BankStep {
+        val length = if (chapter == start) first.length else 5
+        val firstOnBank = index / length * length
+        return BankStep(index % length, minOf(length, chapter.steps.size - firstOnBank))
+    }
 
     fun next(full: Boolean, done: (LessonCard) -> Boolean): Crossing? =
         route(full).firstOrNull { !done(it.card) }

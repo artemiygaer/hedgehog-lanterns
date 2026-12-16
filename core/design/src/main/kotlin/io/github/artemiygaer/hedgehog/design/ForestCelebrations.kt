@@ -26,7 +26,7 @@ internal data class FindPose(val at: Offset, val size: Float, val degrees: Float
 
 internal fun ForestFind.pose(turn: Float) = when (this) {
     ForestFind.Mushroom -> FindPose(Offset(-.075f + turn * .17f, -.30f), .25f, -12f + turn * 16f)
-    ForestFind.Apple -> FindPose(Offset(-.26f + turn * .065f, -.255f - turn * .045f), .246f, -14f)
+    ForestFind.Apple -> FindPose(Offset(-.26f, -.255f - turn * .008f), .235f, -14f)
     ForestFind.Leaf -> FindPose(Offset(-.35f + turn * .042f, -.125f - turn * .018f), .243f, -43f)
     ForestFind.Lantern -> FindPose(Offset(.37f, .26f), .25f, 7f)
     ForestFind.Firefly -> FindPose(Offset(-.48f, -.25f), .15f, 0f)
@@ -52,11 +52,8 @@ internal fun DrawScope.drawCarriedFinds(
     phase: Float,
 ) {
     val width = frame.width
-    val turn = when {
-        facing >= 0.64f -> 1f
-        facing >= 0.23f -> 0.5f
-        else -> 0f
-    }
+    // На повороте находки перемещаются непрерывно между точками крепления.
+    val turn = facing.coerceIn(0f,1f)
 
     fun pinned(find: ForestFind) {
         if (!find.inCollection(finds)) return

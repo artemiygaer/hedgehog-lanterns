@@ -4,20 +4,25 @@ import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.artemiygaer.hedgehog.design.HedgehogGuide
 import io.github.artemiygaer.hedgehog.design.HedgehogReaction
@@ -29,7 +34,7 @@ private val planks =
         (1..RiverCourse.meadow.steps.size).map { RiverCourse.distance(RiverCourse.meadow, it) }
 
 @Composable
-internal fun RiverScene(
+fun RiverScene(
     progress: Float,
     speaking: Boolean,
     repeat: () -> Unit,
@@ -38,13 +43,20 @@ internal fun RiverScene(
     success: Boolean = false,
     turn: Int = 0,
     prize: String? = null,
+    start: Float = progress,
+    bank: BankStep? = null,
+    finds: Int = 0,
+    actionLabel: String = "Повторить с ёжиком",
+    onArrived: () -> Unit = {},
 ) {
     val motion = ValueAnimator.areAnimatorsEnabled()
-    // У каждого задания свой экземпляр сцены. Возобновление не проигрывает уже пройденный путь.
-    val start = remember { progress }
-    val phase = remember(success) { Animatable(if (success && motion) 0f else 1f) }
+    val arrive by rememberUpdatedState(onArrived)
+    val phase = remember(success, start, progress) { Animatable(if (success && motion) 0f else 1f) }
     LaunchedEffect(phase) {
-        if (phase.value == 0f) phase.animateTo(1f, tween(1560, easing = LinearEasing))
+        if (!success) return@LaunchedEffect
+        if (motion) phase.animateTo(.5f, tween(880, easing = LinearEasing))
+        arrive()
+        if (motion) phase.animateTo(1f, tween(970, easing = LinearEasing))
     }
     val walking by
         remember(phase, progress) {
@@ -58,33 +70,56 @@ internal fun RiverScene(
     val reaction =
         when {
             walking -> HedgehogReaction.Walk
-            progress >= 1f -> HedgehogReaction.Wave
+            progress >= 1f -> if (bank != null) HedgehogReaction.Joy else HedgehogReaction.Triumph
             !success -> null
-            (progress * 3).toInt() > (start * 3).toInt() -> HedgehogReaction.Lantern
+            bank == null && (progress * 3).toInt() > (start * 3).toInt() -> HedgehogReaction.Lantern
+            turn % 4 == 2 -> HedgehogReaction.Clap
             turn % 3 == 0 -> HedgehogReaction.Hop
             turn % 3 == 1 -> HedgehogReaction.Wink
             else -> HedgehogReaction.Fireflies
         }
-    BoxWithConstraints(modifier) {
-        val side = minOf(maxHeight * .60f, maxWidth * .29f)
+    val flow =
+        if (motion)
+            rememberInfiniteTransition(label = "Течение")
+                .animateFloat(
+                    0f,
+                    2f * PI.toFloat(),
+                    infiniteRepeatable(tween(4200, easing = LinearEasing)),
+                    label = "Рябь",
+                )
+        else null
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(22.dp))) {
+        val side = minOf(maxHeight * .69f, maxWidth * .32f)
         val travel = with(LocalDensity.current) { (maxWidth - side).toPx() }
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val y = h * 0.72f
+            val y = h * 0.75f
+            val seconds = flow?.value ?: 0f
             val water = Color(0xFF388F92)
             val walked = distance()
             val step = phase.value
             val feet = (w - travel) * .5f + travel * walked
             val glow = if (success) sin(PI * step).toFloat().coerceAtLeast(0f) else 0f
             drawRect(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF367D70)), 0f, y),
+                Brush.verticalGradient(
+                    listOf(Color(0xFF153653), Color(0xFF518E89), Color(0xFFFFC984)),
+                    0f,
+                    y,
+                ),
                 size = Size(w, y),
             )
-            drawRect(Brush.verticalGradient(listOf(water, Color(0x00153C44)), y, h), Offset(0f, y))
+            val moon = Offset(w * .70f, h * .23f)
+            drawCircle(
+                Brush.radialGradient(listOf(Color(0x7AFFDE8A), Color.Transparent), moon, h * .37f),
+                h * .37f,
+                moon,
+            )
+            drawCircle(Color(0xFFFFE9AA), h * .135f, moon)
+            drawRect(Brush.verticalGradient(listOf(water, Color(0xFF194958)), y, h), Offset(0f, y))
             repeat(17) { i ->
                 val x = ((i * 43) % 97) / 100f * w
-                val top = h * (0.03f + (i % 5) * 0.08f)
+                val top = h * (0.06f + (i % 5) * 0.075f + .27f * sin(PI.toFloat() * x / w))
                 val tree =
                     Path().apply {
                         val wide = (y - top) * .27f
@@ -98,7 +133,11 @@ internal fun RiverScene(
                         close()
                     }
                 drawPath(tree, if (i % 2 == 0) Color(0xFF25574A) else Color(0xFF1E463F))
-                val wave = Offset(x * .88f + glow * h * .055f, y + h * (.045f + (i % 5) * .046f))
+                val wave =
+                    Offset(
+                        x * .94f + sin(seconds + i) * h * .083f,
+                        y + h * (.045f + (i % 5) * .046f),
+                    )
                 drawLine(
                     Color(0x8074D7C8),
                     wave,
@@ -119,6 +158,10 @@ internal fun RiverScene(
                     Size(w * .29f, h * .16f),
                 )
             }
+            if (bank != null) {
+                drawBank(y, travel, bank.count, walked, seconds)
+                return@Canvas
+            }
             drawRoundRect(
                 Color(0xFF57392D),
                 Offset(w * .1f, y),
@@ -134,8 +177,12 @@ internal fun RiverScene(
                     y - h * .025f +
                         h * .018f * glow * (1f - abs(x - feet) / (right - left)).coerceAtLeast(0f)
                 drawRoundRect(
-                    if (lit) Color(0xFFFFCF78)
-                    else if (i % 2 == 0) Color(0xFFC68954) else Color(0xFFAD7247),
+                    Brush.verticalGradient(
+                        if (lit) listOf(Color(0xFFFFF5A3), Color(0xFFF9AC3C))
+                        else listOf(Color(0xFFEAB980), Color(0xFF895136)),
+                        top,
+                        top + h * .08f,
+                    ),
                     Offset(left, top),
                     Size((right - left - 1.dp.toPx()).coerceAtLeast(0f), h * .066f),
                     CornerRadius(2.dp.toPx()),
@@ -147,7 +194,11 @@ internal fun RiverScene(
                     h * .014f,
                     StrokeCap.Round,
                 )
-                if (lit) drawCircle(Color(0xFFFFF8C0), h * .013f, Offset(x, top + h * .035f))
+                for (n in listOf(-1, 1)) drawCircle(
+                    if (lit) Color(0xFFFFF8C0) else Color(0xFF60372E),
+                    h * .011f,
+                    Offset(x + n * (right - left) * .29f, top + h * .034f),
+                )
             }
             if (glow > 0f) {
                 drawCircle(
@@ -203,23 +254,28 @@ internal fun RiverScene(
             }
         }
         val lamp = maxHeight * .33f
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = maxWidth * .10f),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            repeat(3) { i ->
-                val lit = (if (walking) start else progress) * 3 >= i + 1
-                LanternArt(lit, success && lit, Modifier.size(lamp))
+        if (bank == null)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = maxWidth * .10f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                repeat(3) { i ->
+                    val lit = (if (walking) start else progress) * 3 >= i + 1
+                    LanternArt(lit, success && lit, Modifier.size(lamp))
+                }
             }
-        }
         HedgehogGuide(
             speaking,
             repeat,
-            Modifier.offset { IntOffset((travel * distance()).roundToInt(), 0) }
-                .padding(top = maxHeight * .72f - side * .90f)
-                .size(side),
+            Modifier.size(side).graphicsLayer {
+                translationX = travel * distance()
+                translationY = maxHeight.toPx() * .75f - side.toPx() * .9f
+            },
             reaction = reaction,
-            actionLabel = "Повторить с ёжиком",
+            actionLabel = actionLabel,
+            finds = finds,
+            event = turn,
+            preloadExpressions = true,
             showSoundBadge = false,
         )
         if (success && motion)
@@ -239,6 +295,47 @@ internal fun RiverScene(
                     if (r > 0f) sparkle(Offset(x, y), r, energy)
                 }
             }
+    }
+}
+
+private fun DrawScope.drawBank(y: Float, travel: Float, count: Int, walked: Float, time: Float) {
+    val h = size.height
+    drawRect(
+        Brush.verticalGradient(listOf(Color(0xFF639058), Color(0xFF285342)), y - h * .14f, h),
+        Offset(0f, y - h * .14f),
+    )
+    for (i in 0..count) {
+        val p = Offset((size.width - travel) * .5f + travel * i / count, y)
+        val radius = min(h * .155f, travel / (count * 2.35f))
+        val done = i > 0 && walked >= i.toFloat() / count
+        val extent = Size(radius * 2f, h * .10f)
+        drawOval(Color(0xFF394942), p - Offset(radius, h * .005f), extent)
+        drawOval(
+            if (done) Color(0xFFFFCE63) else Color(0xFF9FBAB3),
+            p - Offset(radius, h * .046f),
+            extent,
+        )
+        drawCircle(Color(0xA6FFFFEE), h * .012f, p - Offset(.38f * radius, .015f * h))
+        if (done) {
+            val loc = p - Offset(h * .04f * sin(time + i), h * (.40f + .065f * sin(2 * time + i)))
+            sparkle(loc, h * .048f, .94f)
+        }
+    }
+    repeat(18) { i ->
+        val pos = Offset(size.width * (.02f + .056f * i), h * (.94f + .036f * cos(i * 7f)))
+        drawLine(
+            Color(0xFF81B979),
+            pos,
+            pos + Offset(2.dp.toPx(), -h * .07f),
+            h * .011f,
+            StrokeCap.Round,
+        )
+        if (i % 3 == 0)
+            drawCircle(
+                if (i % 2 == 0) Color(0xFFFFCC87) else Color(0xFFFAB8B6),
+                h * .022f,
+                pos - Offset(0f, h * .07f),
+            )
     }
 }
 

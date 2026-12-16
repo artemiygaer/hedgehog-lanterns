@@ -334,7 +334,7 @@ fun FireflyTrail(
         val finds =
             (if (earned >= 2) ForestFind.Leaf.mask else 0) or
                 (if (earned >= 3) ForestFind.Lantern.mask else 0) or
-                (if (earned == 4) ForestFind.Apple.mask else 0)
+                (if (earned >= 4) ForestFind.Apple.mask else 0)
         val span = minOf(maxWidth * .39f, maxHeight * .70f)
         val width = maxWidth
         val height = maxHeight

@@ -91,16 +91,22 @@ fun ForestFindButton(
             Box(contentAlignment = Alignment.Center) {
                 if (collected) {
                     DrawIcon(LanternIcon.Check, ForestColors.Cream, Modifier.size(34.dp))
-                } else if (find == ForestFind.Lantern) {
-                    LanternArt(lit = false, animate = false, Modifier.size(60.dp))
                 } else {
-                    Image(
-                        painterResource(find.sprite), null,
-                        Modifier.size(55.dp).graphicsLayer {
-                            scaleX = 0.94f + (pulse?.value ?: 0.5f) * 0.15f
-                            scaleY = scaleX
-                        },
-                    )
+                    val art = Modifier.size(56.dp).graphicsLayer {
+                        val t = (pulse?.value ?: .575f) - .575f
+                        when (find) {
+                            ForestFind.Leaf -> {rotationZ=29f*t; translationX=size.width*.07f*t}
+                            ForestFind.Mushroom -> translationY=-size.height*.14f*t
+                            ForestFind.Apple -> rotationZ=20f*t
+                            ForestFind.Firefly -> {translationX=size.width*.16f*t; translationY=-size.height*.13f*t}
+                            ForestFind.Lantern -> {
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f,.14f)
+                                rotationZ = 15f*t
+                            }
+                        }
+                    }
+                    if (find == ForestFind.Lantern) LanternArt(lit = false, animate = false, art)
+                    else Image(painterResource(find.sprite), null, art)
                 }
             }
         }
